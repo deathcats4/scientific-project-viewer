@@ -1434,6 +1434,7 @@
     }
 
     .cmt-card:hover { background: #FFFDF8; }
+    .cmt-card.is-applied { border-left-color: var(--ins-ink); }
 
     .cmt-head {
       display: flex;
@@ -1557,6 +1558,17 @@
       padding: 1px 6px;
       border-radius: 3px;
       font-weight: 600;
+    }
+
+    .cmt-res.is-partial,
+    .cmt-res.is-needs_confirm {
+      color: var(--amber);
+      background: var(--amber-bg);
+    }
+
+    .cmt-res.is-rejected {
+      color: var(--del-ink);
+      background: var(--del-bg);
     }
 
     /* Floating selection pill */
@@ -2515,6 +2527,7 @@
         <button type="button" class="btn-text-danger" id="btn-clear-cmts">清空批注</button>
       </div>
       <button type="button" class="btn-primary" id="btn-copy-md">复制给 Agent</button>
+      <button type="button" class="btn-primary" id="btn-send-agent" hidden>交给右侧 Agent</button>
     </div>
   </dialog>
 
@@ -2775,6 +2788,10 @@
           var index = p.para_index - (c.target_type === "gap" ? 1 : 0);
           return index >= 0 && !s.paragraphs.some(q => q.target_idx === index);
         });
+      }
+
+      function resClass(res) {
+        return res && res.resolution ? " is-" + String(res.resolution).replace(/[^a-z_]/g, "") : "";
       }
 
       function exportAnchor(c) {
@@ -3799,10 +3816,28 @@
         document.body.removeChild(ta);
       }
 
+      function pendingExportCount() {
+        var results = DATA.comment_results || {};
+        return state.comments.filter(function (c) {
+          if (!commentMatchesCurrentProject(c)) return false;
+          var r = results[c.comment_id];
+          return !r || r.resolution === "partial";
+        }).length;
+      }
+
+      // The standalone page ignores this; inside the desktop shell the parent
+      // listens so its "批注交给 Agent" button and badge stay in step with the page.
+      function notifyShell(type, extra) {
+        if (window.parent === window) return;
+        var msg = Object.assign({ source: "spv", type: type }, extra || {});
+        try { window.parent.postMessage(msg, "*"); } catch (e) {}
+      }
+
       function updateCommentCount() {
         var el = document.getElementById("cnt-cmt");
         el.textContent = String(state.comments.length);
         el.classList.toggle("has-items", state.comments.length > 0);
+        notifyShell("comments", { pending: pendingExportCount(), total: state.comments.length });
       }
 
       function initTopbar() {
@@ -4762,7 +4797,7 @@
         if (paraComments.length) {
           paraComments.forEach(function (c) {
             var res = DATA.comment_results && DATA.comment_results[c.comment_id];
-            var resHtml = res ? '<span class="cmt-res" title="' + esc(res.why || "") + '">' + esc(res.resolution) + "</span>" : "";
+            var resHtml = res ? '<span class="cmt-res' + resClass(res) + '" title="' + esc(res.why || "") + '">' + esc(res.resolution) + "</span>" : "";
             var isEditing = state.editingCommentId === c.comment_id;
             if (isEditing) {
               var isAppliedEdit = !!(res && res.resolution === "applied");
@@ -4773,7 +4808,7 @@
               html.push(
                 '<div class="cmt-card is-editing">' +
                   '<div class="cmt-head">' +
-                    '<span class="cmt-loc">' + (staleAnchor(c,ms) ? "位置待核对 · " : "") + esc(scopeLabel(c)) + "</span>" +
+                    '<span class="cmt-loc">' + (staleAnchor(c,ms) ? '<span class="r-stale">位置待核对</span> · ' : "") + esc(scopeLabel(c)) + "</span>" +
                     '<button type="button" class="cmt-del" data-del-cmt="' + esc(c.comment_id) + '">删除</button>' +
                   "</div>" +
                   (c.target_type === "linked" ? linkedQuotes(c,false,true) :
@@ -4792,9 +4827,9 @@
             } else {
               var editLbl = (res && res.resolution === "applied") ? "追评" : "编辑";
               html.push(
-                '<div class="cmt-card" data-focus-cmt-id="' + esc(c.comment_id) + '">' +
+                '<div class="cmt-card' + (res && res.resolution === "applied" ? " is-applied" : "") + '" data-focus-cmt-id="' + esc(c.comment_id) + '">' +
                   '<div class="cmt-head">' +
-                    '<span class="cmt-loc">' + (staleAnchor(c,ms) ? "位置待核对 · " : "") + esc(scopeLabel(c)) + "</span>" +
+                    '<span class="cmt-loc">' + (staleAnchor(c,ms) ? '<span class="r-stale">位置待核对</span> · ' : "") + esc(scopeLabel(c)) + "</span>" +
                     '<span class="cmt-actions">' +
                       '<button type="button" class="cmt-edit-btn" data-edit-cmt="' + esc(c.comment_id) + '">' + editLbl + "</button>" +
                       '<button type="button" class="cmt-del" data-del-cmt="' + esc(c.comment_id) + '">删除</button>' +
@@ -4817,7 +4852,7 @@
           html.push('<div class="insp-head" style="margin-top:12px;"><h3 class="insp-title">图件批注</h3><span class="insp-sub">' + figComments.length + " 条</span></div>");
           figComments.forEach(function (fc) {
             var fRes = DATA.comment_results && DATA.comment_results[fc.comment_id];
-            var fResHtml = fRes ? '<span class="cmt-res" title="' + esc(fRes.why || "") + '">' + esc(fRes.resolution) + "</span>" : "";
+            var fResHtml = fRes ? '<span class="cmt-res' + resClass(fRes) + '" title="' + esc(fRes.why || "") + '">' + esc(fRes.resolution) + "</span>" : "";
             if (state.editingCommentId === fc.comment_id) {
               var fIsApp = !!(fRes && fRes.resolution === "applied");
               html.push(
@@ -4836,7 +4871,7 @@
             } else {
               var fEditLbl = (fRes && fRes.resolution === "applied") ? "追评" : "编辑";
               html.push(
-                '<div class="cmt-card" data-goto-fig="' + esc(fc.figure) + '">' +
+                '<div class="cmt-card' + (fRes && fRes.resolution === "applied" ? " is-applied" : "") + '" data-goto-fig="' + esc(fc.figure) + '">' +
                   '<div class="cmt-head">' +
                     '<span class="cmt-loc">图件 · ' + esc(scopeLabel(fc)) + regionButton(fc) + "</span>" +
                     '<span class="cmt-actions">' +
@@ -5060,7 +5095,7 @@
         );
         figCmts.forEach(function (c) {
           var figRes = DATA.comment_results && DATA.comment_results[c.comment_id];
-          var figResHtml = figRes ? '<span class="cmt-res" title="' + esc(figRes.why || "") + '">' + esc(figRes.resolution) + "</span>" : "";
+          var figResHtml = figRes ? '<span class="cmt-res' + resClass(figRes) + '" title="' + esc(figRes.why || "") + '">' + esc(figRes.resolution) + "</span>" : "";
           if (state.editingCommentId === c.comment_id) {
             var figIsApp = !!(figRes && figRes.resolution === "applied");
             parts.push(
@@ -5079,7 +5114,7 @@
           } else {
             var figEditLbl = (figRes && figRes.resolution === "applied") ? "追评" : "编辑";
             parts.push(
-              '<div class="cmt-card">' +
+              '<div class="cmt-card' + (figRes && figRes.resolution === "applied" ? " is-applied" : "") + '">' +
                 '<div class="cmt-head"><span class="cmt-loc">' + esc(scopeLabel(c)) + regionButton(c) + '</span>' +
                   '<span class="cmt-actions">' +
                     '<button type="button" class="cmt-edit-btn" data-edit-cmt="' + esc(c.comment_id) + '">' + figEditLbl + "</button>" +
@@ -5381,7 +5416,11 @@
           lines.push("");
         });
         lines.push("---");
-        lines.push("修改完成后，请按 `LEDGER_SPEC.md` 规范向 `outputs/revision_ledger.jsonl` 追加对应的 `revision` 与 `comment_result` 事件。");
+        var ver = DATA.version_tag || "";
+        lines.push("修改完成后，向 `outputs/revision_ledger.jsonl` 末尾纯追加两行 JSON（UTF-8，每行一条，不改写已有行；若项目有 `LEDGER_SPEC.md`，以该规范为准）：");
+        lines.push('1. `{"event_id":"evt-' + ver + '-<序号>","event_type":"revision","date":"YYYY-MM-DD","from_version":"' + ver + '","to_version":"' + ver + '","actor":"agent","target_type":"paragraph","file":"<文件>","section":"<章节>","figure":null,"anchor":{"quote":"<改后锚点句>","prefix":"","suffix":"","para_index":0},"before_snippet":"<改前>","after_snippet":"<改后>","reason_tag":"批注修订","why":"<改了什么、为什么>","trigger":"作者批注 <comment_id>","comment_id":"<comment_id>"}`');
+        lines.push('2. `{"event_id":"evt-' + ver + '-c<序号>","event_type":"comment_result","date":"YYYY-MM-DD","comment_id":"<comment_id>","to_version":"' + ver + '","resolution":"applied|partial|rejected|needs_confirm","actor":"agent","why":"<处理说明>","ref_revision_id":"<第 1 条 event_id>"}`');
+        lines.push("未采纳（rejected）须在 `why` 说明证据原因；无法确定位置时先向作者核实。");
         return lines.join("\n");
       }
 
@@ -5418,6 +5457,7 @@
         if (viewName === "figures") renderFiguresView();
         else if (viewName === "timeline") renderTimelineView();
         else if (viewName === "files") renderFilesView();
+        notifyShell("view", { view: viewName });
       }
 
       function openParagraphDraft(secId, paraIdx, quote, prefix, suffix, charStart, charEnd) {
@@ -6565,6 +6605,13 @@
           return;
         }
 
+        if (t.id === "btn-send-agent") {
+          var hand = window.__spv ? window.__spv.handoff() : null;
+          if (hand) notifyShell("handoff", { markdown: hand.markdown, count: hand.count, total: hand.total });
+          document.getElementById("export-dlg").close();
+          return;
+        }
+
         if (t.id === "btn-download-json" || t.id === "backup-reminder" || t.id === "backup-all") {
           var backup = t.id !== "btn-download-json";
           var blob = new Blob([buildExportJson(backup)], { type: "application/json;charset=utf-8" });
@@ -6906,6 +6953,21 @@
         }, { passive: true });
       }
 
+      // Hooks the desktop shell calls directly (same-origin iframe), plus the
+      // "交给右侧 Agent" button that only makes sense when embedded.
+      window.__spv = {
+        handoff: function () {
+          var list = getExportableComments();
+          return { markdown: buildAgentMarkdown(), count: list.length, total: state.comments.length };
+        },
+        showView: function (name) { switchView(name); },
+        view: function () { return state.view; }
+      };
+      if (window.parent !== window) {
+        var sendAgentBtn = document.getElementById("btn-send-agent");
+        if (sendAgentBtn) sendAgentBtn.hidden = false;
+      }
+
       // Boot
       initTopbar();
       var initMs = currentMs();
@@ -6927,6 +6989,8 @@
         loadLiveComments().finally(restoreDrafts);
         startLivePolling();
       } else restoreDrafts();
+      notifyShell("view", { view: state.view });
+      notifyShell("comments", { pending: pendingExportCount(), total: state.comments.length });
     })();
   </script>
 </body>

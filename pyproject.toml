@@ -1,0 +1,20 @@
+[project]
+name = "paper-project-viewer"
+version = "0.1.0"
+description = "Desktop workbench for scientific paper project review"
+requires-python = ">=3.10"
+dependencies = ["pywebview>=5.0"]
+
+[project.scripts]
+paper-viewer = "paper_viewer.ui:run"
+
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools]
+package-dir = {"" = "src"}
+packages = ["paper_viewer"]
+
+[tool.setuptools.package-data]
+paper_viewer = ["ui.html"]

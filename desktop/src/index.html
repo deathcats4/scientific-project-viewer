@@ -1,0 +1,120 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>科研审阅</title>
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+
+<header id="bar">
+  <button id="pick" class="brand" title="打开文件夹 (Ctrl+O)">
+    <span class="logo">稿</span>
+    <span id="projName">打开论文项目</span>
+  </button>
+  <nav id="steps" aria-label="进度">
+    <span class="step" id="stepOpen"><b>1</b> 打开项目</span>
+    <span class="sep">›</span>
+    <span class="step" id="stepScan"><b>2</b> 生成审阅</span>
+    <span class="sep">›</span>
+    <span class="step" id="stepAsk"><b>3</b> 交给 agent</span>
+  </nav>
+  <div id="status"><span id="spinner" hidden></span><span id="statusText"></span></div>
+  <button id="guide" class="ghost" title="使用指南">指南</button>
+  <button id="scan" class="primary" disabled title="重新扫描 (Ctrl+R)">生成审阅</button>
+</header>
+
+<div id="app">
+  <aside id="side">
+    <div class="tabs" role="tablist">
+      <button class="tab on" data-pane="files" role="tab" aria-selected="true" aria-controls="paneFiles">文件</button>
+      <button class="tab" data-pane="outline" role="tab" id="tabOutline" aria-selected="false" aria-controls="paneOutline" disabled>目录</button>
+      <button class="tab" data-pane="versions" role="tab" id="tabVersions" aria-selected="false" aria-controls="paneVersions" disabled>版本</button>
+    </div>
+    <div class="pane" id="paneFiles" role="tabpanel">
+      <div class="pane-head">
+        <span class="grow ellipsis" id="pathCrumbs">未打开项目</span>
+        <span class="muted" id="treeMeta"></span>
+        <button class="ghost" id="refreshTree" title="重新读取">⟳</button>
+      </div>
+      <div id="list" class="scroll">
+        <div class="empty-tree">还没有打开项目。<br>点左上角，或把文件夹拖进来。<br><span class="muted">这里只读：不改名、不删文件。</span></div>
+      </div>
+    </div>
+    <div class="pane" id="paneOutline" role="tabpanel" hidden>
+      <div class="pane-head"><span class="grow">文档章节</span><span class="muted" id="outlineCount"></span></div>
+      <div id="outline" class="scroll"></div>
+    </div>
+    <div class="pane" id="paneVersions" role="tabpanel" hidden>
+      <div class="pane-head"><span class="grow">版本与恢复</span><span class="muted" id="versionsCount"></span></div>
+      <div id="versions" class="scroll"></div>
+    </div>
+  </aside>
+
+  <main id="stage">
+    <div id="stageBar">
+      <span id="hint" class="grow ellipsis">先打开一个论文项目文件夹</span>
+      <button id="handoff" class="ghost" hidden title="把审阅页里的待处理批注填进右侧对话框">批注交给 Agent</button>
+      <button id="stop" class="ghost" hidden>取消</button>
+      <button id="expand" class="ghost" hidden title="展开阅读（隐藏两侧栏）">放大</button>
+    </div>
+    <div id="drop">
+      <div id="progress" hidden></div>
+      <div id="placeholder">
+        <div class="card">
+          <div class="big" id="placeholderTitle">从一个文件夹开始</div>
+          <p id="placeholderBody">选中论文项目的根目录，这里会显示版本脉络、对比和批注；点左侧文件可以看文本。</p>
+          <button class="primary" id="placeholderPick">选择文件夹</button>
+          <div class="keys">Ctrl+O 打开 · Ctrl+R 重新扫描 · Ctrl+Enter 发送 · Esc 取消</div>
+        </div>
+      </div>
+      <iframe id="preview" hidden></iframe>
+    </div>
+  </main>
+
+  <section id="chat">
+    <div class="pane-head">
+      <span class="dot" id="agentDot"></span>
+      <select id="agent" title="本地 agent"></select>
+      <button class="ghost" id="refreshAgents" title="重新检查">检查</button>
+      <span class="muted" id="agentState"></span>
+      <button class="ghost" id="clearChat" title="清空对话记录">清空</button>
+    </div>
+    <div id="messages" class="scroll">
+      <div class="msg sys">把审阅意见写在这里交给本地 agent。它只看到你写的字，不会自己读历史版本。</div>
+    </div>
+    <div id="composer">
+      <div class="quick">
+        <button class="chip" id="chipNotes" title="把审阅页里的待处理批注填进对话框">按批注改稿</button>
+        <button class="chip" data-fill="对照当前稿和上一版，列出实质改动和仍缺的证据">对比上一版</button>
+        <button class="chip" data-fill="通读当前稿，指出论证跳跃、过度断言和需要补数据的地方">通读找问题</button>
+      </div>
+      <textarea id="ask" placeholder="例如：按看板里待处理的批注逐条修改当前稿，先核对位置"></textarea>
+      <div class="btns">
+        <span class="note" id="note"></span>
+        <button id="cancelAsk" hidden>停止</button>
+        <button class="primary" id="send">发送</button>
+      </div>
+    </div>
+  </section>
+</div>
+
+<dialog id="guideDlg" class="guide">
+  <div class="guide-head">
+    <span class="guide-title">工作台怎么用</span>
+    <button class="ghost" id="guideClose">关闭</button>
+  </div>
+  <ol class="guide-steps">
+    <li><b>打开项目</b><span>点左上角或把论文文件夹拖进窗口。只读：应用不会改名、删除或改动项目里的文件。</span></li>
+    <li><b>生成审阅</b><span>点“生成审阅”，中间出现看板：文稿审阅、图件演进、历代脉络、文件与归档。</span></li>
+    <li><b>读版本</b><span>左侧“版本”列出中英文各版和历代脉络；点任意版本只读预览。要回退时复制恢复命令，由你自己在终端执行。</span></li>
+    <li><b>写批注</b><span>在审阅页划词、整段或点图件添加批注，批注存在本机，已应用的会被标成回执。</span></li>
+    <li><b>交给 Agent</b><span>点中间栏“批注交给 Agent”，或审阅页右上角“批注”→“交给右侧 Agent”，待处理批注会填进右侧对话框，检查后发送。</span></li>
+    <li><b>看回执</b><span>回复下方“本次用到”列出 agent 动过的工具；agent 改完稿后点“重新生成”刷新审阅，批注是否已执行以 outputs/revision_ledger.jsonl 的回执为准。</span></li>
+  </ol>
+  <div class="guide-foot">Ctrl+O 打开 · Ctrl+R 重新扫描 · Ctrl+Enter 发送 · Esc 取消</div>
+</dialog>
+
+<script src="app.js"></script>
+</body>
+</html>

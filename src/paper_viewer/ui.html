@@ -1,0 +1,202 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>Paper Project Viewer</title>
+<style>
+  :root { --navy:#1F3A5F; --blue:#2E6FB7; --line:#DCE3EC; --bg:#F5F7FA; --muted:#6B7787; }
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  html, body { margin:0; height:100%; font:13px/1.5 "Segoe UI","Microsoft YaHei",sans-serif; color:#1B2430; }
+  #app { display:grid; grid-template-columns: 280px 1fr 340px; height:100vh; }
+  aside, #stage, #chat { min-height:0; display:flex; flex-direction:column; }
+  aside { background:var(--bg); border-right:1px solid var(--line); }
+  #chat { border-left:1px solid var(--line); }
+  header { display:flex; align-items:center; gap:8px; padding:8px 10px; border-bottom:1px solid var(--line); background:#fff; }
+  header .path { flex:1; font-size:12px; color:var(--muted); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  button { border:1px solid var(--line); background:#fff; border-radius:6px; padding:5px 10px; cursor:pointer; color:var(--navy); }
+  button:hover { border-color:var(--blue); }
+  button.primary { background:var(--navy); color:#fff; border-color:var(--navy); }
+  #tree { overflow:auto; padding:6px; flex:1; }
+  .row { display:flex; gap:6px; align-items:center; padding:3px 6px; border-radius:5px; cursor:pointer; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .row:hover { background:#E8EEF6; }
+  .row.dir { font-weight:600; color:var(--navy); }
+  .row .size { margin-left:auto; color:var(--muted); font-size:11px; }
+  #preview { flex:1; border:0; width:100%; background:#fff; }
+  #empty { flex:1; display:grid; place-items:center; color:var(--muted); text-align:center; padding:24px; }
+  #messages { flex:1; overflow:auto; padding:10px; display:flex; flex-direction:column; gap:8px; }
+  .msg { border-radius:8px; padding:8px 10px; white-space:pre-wrap; word-break:break-word; }
+  .msg.user { background:#E8EEF6; align-self:flex-end; max-width:92%; }
+  .msg.agent { background:#F7F9FC; border:1px solid var(--line); }
+  .msg.err { background:#FDECEC; border:1px solid #F3C2C2; color:#8A2323; }
+  #composer { display:flex; gap:6px; padding:8px; border-top:1px solid var(--line); }
+  #composer textarea { flex:1; resize:none; height:64px; border:1px solid var(--line); border-radius:6px; padding:6px; font:inherit; }
+  #composer button { align-self:flex-end; }
+  select { border:1px solid var(--line); border-radius:6px; padding:4px 6px; background:#fff; }
+  .hint { padding:6px 10px; font-size:11px; color:var(--muted); }
+</style>
+</head>
+<body>
+<div id="app">
+  <aside>
+    <header>
+      <button class="primary" onclick="pickFolder()">选择文件夹</button>
+      <span class="path" id="root">未选择</span>
+    </header>
+    <div id="tree"></div>
+  </aside>
+
+  <section id="stage">
+    <header>
+      <button class="primary" onclick="buildReview()">生成审阅页面</button>
+      <button onclick="toggleText()">文本预览</button>
+      <span class="path" id="hint">在左侧选目录，或点“生成审阅页面”看多版本对比与批注</span>
+    </header>
+    <div id="empty">还没有打开项目</div>
+    <iframe id="preview" hidden></iframe>
+  </section>
+
+  <section id="chat">
+    <header>
+      <select id="agent"></select>
+      <button onclick="refreshAgents()">刷新</button>
+      <span class="path" id="agentState"></span>
+    </header>
+    <div id="messages"><div class="hint">审阅后把意见写在这里，交给本地 agent 改稿。</div></div>
+    <div id="composer">
+      <textarea id="ask" placeholder="例如：按看板里待处理的批注逐条修改 v26 稿，先核对位置"></textarea>
+      <button class="primary" onclick="sendAsk()">发送</button>
+    </div>
+  </section>
+</div>
+
+<script>
+const $ = id => document.getElementById(id);
+const INITIAL = {{INITIAL}};
+let root = null;
+
+function el(tag, cls, text) {
+  const n = document.createElement(tag);
+  if (cls) n.className = cls;
+  if (text != null) n.textContent = text;
+  return n;
+}
+
+function fmt(size) {
+  if (size == null) return "";
+  if (size < 1024) return size + " B";
+  if (size < 1024 * 1024) return (size / 1024).toFixed(0) + " KB";
+  return (size / 1024 / 1024).toFixed(1) + " MB";
+}
+
+async function pickFolder() {
+  const r = await window.pywebview.api.pick_folder();
+  if (r) showFolder(r);
+}
+
+function addRows(box, items, depth) {
+  for (const it of items) {
+    const row = el("div", "row" + (it.dir ? " dir" : ""));
+    row.style.paddingLeft = (6 + depth * 14) + "px";
+    row.append(el("span", "", (it.dir ? "▸ " : "· ") + it.name));
+    if (!it.dir) row.append(el("span", "size", fmt(it.size)));
+    row.onclick = () => it.dir ? expand(row, it, depth) : openText(it);
+    box.append(row);
+  }
+}
+
+function showFolder(r) {
+  root = r.root;
+  $("root").textContent = r.root;
+  $("tree").textContent = "";
+  addRows($("tree"), r.children, 0);
+}
+
+async function expand(row, it, depth) {
+  if (row.dataset.open) {
+    let n = row.nextElementSibling;
+    while (n && n.dataset.depth > depth) { const next = n.nextElementSibling; n.remove(); n = next; }
+    row.dataset.open = "";
+    return;
+  }
+  const kids = await window.pywebview.api.children(it.path);
+  const frag = document.createDocumentFragment();
+  addRows(frag, kids, depth + 1);
+  row.after(frag);
+  row.dataset.open = "1";
+}
+
+async function openText(it) {
+  if (!root) return;
+  try {
+    const text = await window.pywebview.api.open_text(it.path);
+    $("empty").hidden = true;
+    $("preview").hidden = false;
+    $("preview").removeAttribute("src");
+    const doc = document.implementation.createHTMLDocument(it.name);
+    doc.body.style.cssText = "font:13px/1.6 ui-monospace,Consolas,monospace;white-space:pre-wrap;padding:16px;margin:0";
+    doc.body.textContent = text;
+    $("preview").srcdoc = "<!DOCTYPE html>" + doc.documentElement.outerHTML;
+    $("hint").textContent = it.name;
+  } catch (e) {
+    $("hint").textContent = String(e);
+  }
+}
+
+async function buildReview() {
+  if (!root) return;
+  $("hint").textContent = "正在扫描…";
+  const page = await window.pywebview.api.build_review();
+  $("empty").hidden = true;
+  const p = $("preview");
+  p.hidden = false;
+  p.removeAttribute("src");
+  p.srcdoc = page.html;
+  $("hint").textContent = page.path;
+}
+
+function toggleText() {
+  if (!root) return;
+  buildReview();
+}
+
+async function refreshAgents() {
+  const s = await window.pywebview.api.agent_status();
+  const sel = $("agent");
+  sel.textContent = "";
+  for (const a of s.agents) {
+    const o = el("option", "", a.name + (a.available ? "" : "（未安装）"));
+    o.value = a.name;
+    o.disabled = !a.available;
+    if (a.name === s.selected) o.selected = true;
+    sel.append(o);
+  }
+  $("agentState").textContent = s.busy ? "工作中" : "";
+  return s;
+}
+
+$("agent").onchange = async e => { await window.pywebview.api.set_agent(e.target.value); };
+
+function bubble(cls, text) {
+  const b = el("div", "msg " + cls, text);
+  $("messages").append(b);
+  $("messages").scrollTop = 1e9;
+  return b;
+}
+
+async function sendAsk() {
+  const text = $("ask").value.trim();
+  if (!text || !root) return;
+  $("ask").value = "";
+  bubble("user", text);
+  $("agentState").textContent = "工作中";
+  const r = await window.pywebview.api.ask(text);
+  bubble(r.ok ? "agent" : "err", r.ok ? r.text : "失败：" + r.error);
+  $("agentState").textContent = "";
+}
+
+window.addEventListener("pywebviewready", refreshAgents);
+if (INITIAL) showFolder(INITIAL);
+</script>
+</body>
+</html>
