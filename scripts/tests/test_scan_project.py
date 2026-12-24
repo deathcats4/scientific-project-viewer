@@ -1732,6 +1732,8 @@ assert.strictEqual(ctx.normalizeFigRefLabel('附图3'), 'Fig. S3');
 assert.strictEqual(ctx.normalizeFigRefLabel('Fig. 1a'), 'Fig. 1a');
 assert.strictEqual(ctx.normalizeFigRefLabel('Supplementary Fig. 2b'), 'Fig. S2b');
 assert.strictEqual(ctx.normalizeFigRefLabel('Fig. 1a-c'), 'Fig. 1');
+assert.strictEqual(ctx.normalizeFigRefLabel('图3.1'), 'Fig. 3.1');
+assert.strictEqual(ctx.normalizeFigRefLabel('Fig. 2.3b'), 'Fig. 2.3b');
 
 // 2. mergeCommentsThreeWay must NOT resurrect comment deleted on another tab
 const cConfirmed = { comment_id: 'c1', target_type: 'paragraph', body: 'old', created_at: '2026-01-01T00:00:00Z' };
@@ -1837,6 +1839,137 @@ console.log('NODE_JS_LOGIC_OK');
             res = subprocess.run(["node", str(test_file), str(js_file)], capture_output=True, text=True, check=False)
             self.assertEqual(res.returncode, 0, f"Node test failed:\nSTDOUT:\n{res.stdout}\nSTDERR:\n{res.stderr}")
             self.assertIn("NODE_JS_LOGIC_OK", res.stdout)
+
+    def test_docx_style_levels_and_section_hierarchy(self):
+        """Word styles.xml outlineLvl and inherited heading styles map cleanly to levels 1..4, ignoring TOC styles."""
+        styles_xml = (
+            '<?xml version="1.0" encoding="UTF-8"?>'
+            '<w:styles xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">'
+            '<w:style w:type="paragraph" w:styleId="ChapterH1">'
+            '  <w:name w:val="Custom Chap"/><w:pPr><w:outlineLvl w:val="0"/></w:pPr>'
+            '</w:style>'
+            '<w:style w:type="paragraph" w:styleId="SecH2">'
+            '  <w:name w:val="标题 2"/>'
+            '</w:style>'
+            '<w:style w:type="paragraph" w:styleId="SecH3Child">'
+            '  <w:name w:val="Custom H3"/><w:basedOn w:val="SecH3Base"/>'
+            '</w:style>'
+            '<w:style w:type="paragraph" w:styleId="SecH3Base">'
+            '  <w:name w:val="heading 3"/>'
+            '</w:style>'
+            '<w:style w:type="paragraph" w:styleId="SecH4">'
+            '  <w:name w:val="Custom H4"/><w:pPr><w:outlineLvl w:val="3"/></w:pPr>'
+            '</w:style>'
+            '<w:style w:type="paragraph" w:styleId="TOC1">'
+            '  <w:name w:val="toc 1"/><w:pPr><w:outlineLvl w:val="0"/></w:pPr>'
+            '</w:style>'
+            '</w:styles>'
+        )
+        doc_xml = (
+            '<?xml version="1.0" encoding="UTF-8"?>'
+            '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body>'
+            '<w:p><w:pPr><w:pStyle w:val="TOC1"/></w:pPr><w:r><w:t>目录项</w:t></w:r></w:p>'
+            '<w:p><w:pPr><w:pStyle w:val="ChapterH1"/></w:pPr><w:r><w:t>第3章 总体设计</w:t></w:r></w:p>'
+            '<w:p><w:r><w:t>章导言。</w:t></w:r></w:p>'
+            '<w:p><w:pPr><w:pStyle w:val="SecH2"/></w:pPr><w:r><w:t>3.1 任务需求</w:t></w:r></w:p>'
+            '<w:p><w:r><w:t>节正文。</w:t></w:r></w:p>'
+            '<w:p><w:pPr><w:pStyle w:val="SecH3Child"/></w:pPr><w:r><w:t>3.1.1 航程要求</w:t></w:r></w:p>'
+            '<w:p><w:r><w:t>小节正文。</w:t></w:r></w:p>'
+            '<w:p><w:pPr><w:pStyle w:val="SecH4"/></w:pPr><w:r><w:t>3.1.1.1 备份航段</w:t></w:r></w:p>'
+            '<w:p><w:r><w:t>四级正文。</w:t></w:r></w:p>'
+            '</w:body></w:document>'
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            docx = Path(tmp) / "thesis.docx"
+            with zipfile.ZipFile(docx, "w") as zf:
+                zf.writestr("word/styles.xml", styles_xml)
+                zf.writestr("word/document.xml", doc_xml)
+            text = sp.extract_docx_text_safe(docx)
+            self.assertIsNotNone(text)
+            assert text is not None
+            self.assertIn("## 第3章 总体设计", text)
+            self.assertIn("### 3.1 任务需求", text)
+            self.assertIn("#### 3.1.1 航程要求", text)
+            self.assertIn("##### 3.1.1.1 备份航段", text)
+            self.assertNotIn("## 目录项", text)
+            secs = sp.compute_document_sections(None, text)
+            lvl_by_head = {s.heading: s.level for s in secs}
+            self.assertEqual(lvl_by_head["第3章 总体设计"], 1)
+            self.assertEqual(lvl_by_head["3.1 任务需求"], 2)
+            self.assertEqual(lvl_by_head["3.1.1 航程要求"], 3)
+            self.assertEqual(lvl_by_head["3.1.1.1 备份航段"], 4)
+
+    def test_chapter_figure_numbers_toc_skip_and_embedded_emf_graceful(self):
+        """Chapter-numbered figures (图3.1 / Fig. 2.3), TOC caption skipping, and safe invalid EMF skipping."""
+        self.assertEqual(sp.parse_figure_label("图3.1 航路示意图"), ("Fig. 3.1", (0, (3, 1), "")))
+        self.assertEqual(sp.parse_figure_label("Fig. S2.3b"), ("Fig. S2.3b", (1, (2, 3), "b")))
+        cited_main, cited_supp, cited_panels = sp._extract_cited_figure_refs(
+            ["如图3.1–3.3所示，see Fig. 2.4a and 附图S1.2。"]
+        )
+        self.assertEqual(cited_main, {(3, 1), (3, 2), (3, 3), (2, 4)})
+        self.assertEqual(cited_supp, {(1, 2)})
+        self.assertIn("Fig. 2.4a", cited_panels)
+
+        # TOC figure entry should be skipped in favor of real body caption anchor
+        md = (
+            "## 插图清单\n\n"
+            "图3.1 航路示意图 42\n\n"
+            "## 第3章 总体设计\n\n"
+            "如图3.1所示。\n\n"
+            "图3.1 航路示意图\n"
+        )
+        secs = sp.compute_document_sections(None, md)
+        payload = sp._serialize_diff_sections(secs, {}, {}, {"Fig. 3.1"})
+        toc_embeds = [p["embed_fig"] for p in payload[0]["paragraphs"] if p["embed_fig"]]
+        body_embeds = [p["embed_fig"] for p in payload[1]["paragraphs"] if p["embed_fig"]]
+        self.assertEqual(toc_embeds, [])
+        self.assertEqual(body_embeds, ["Fig. 3.1"])
+
+        import base64
+        # Embedded PNG with chapter caption works; malformed EMF is skipped gracefully without raising
+        png_1x1 = base64.b64decode(
+            "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+ip1sAAAAASUVORK5CYII="
+        )
+        rels_xml = (
+            '<?xml version="1.0" encoding="UTF-8"?>'
+            '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
+            '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="media/image1.png"/>'
+            '<Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="media/image2.emf"/>'
+            '</Relationships>'
+        )
+        doc_xml = (
+            '<?xml version="1.0" encoding="UTF-8"?>'
+            '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"'
+            ' xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"'
+            ' xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><w:body>'
+            '<w:p><w:r><w:drawing><a:blip r:embed="rId1"/></w:drawing></w:r></w:p>'
+            '<w:p><w:r><w:t>图3.1 航路示意图</w:t></w:r></w:p>'
+            '<w:p><w:r><w:drawing><a:blip r:embed="rId2"/></w:drawing></w:r></w:p>'
+            '<w:p><w:r><w:t>图3.2 损坏矢量图</w:t></w:r></w:p>'
+            '</w:body></w:document>'
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            docx = Path(tmp) / "figs.docx"
+            with zipfile.ZipFile(docx, "w") as zf:
+                zf.writestr("word/_rels/document.xml.rels", rels_xml)
+                zf.writestr("word/document.xml", doc_xml)
+                zf.writestr("word/media/image1.png", png_1x1)
+                zf.writestr("word/media/image2.emf", b"NOT_A_VALID_EMF")
+            entry = sp.FileEntry(
+                abs_path=docx,
+                rel_path="figs.docx",
+                name="figs.docx",
+                stem="figs",
+                ext=".docx",
+                size=docx.stat().st_size,
+                mtime=docx.stat().st_mtime,
+                version=None,
+                family_key="figs",
+                is_noise=False,
+            )
+            figs = sp.embedded_word_figures(entry)
+            self.assertEqual([f.label for f in figs], ["Fig. 3.1"])
+            self.assertEqual(figs[0].format_tag, "Word · PNG")
 
 
 if __name__ == "__main__":

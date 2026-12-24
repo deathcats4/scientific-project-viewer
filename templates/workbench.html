@@ -388,6 +388,33 @@
       font-weight: 600;
     }
 
+    .outline-item.outline-lvl-1 {
+      font-weight: 700;
+      color: var(--ink);
+      padding-left: 8px;
+      margin-top: 6px;
+    }
+
+    .outline-item.outline-lvl-1:first-of-type { margin-top: 0; }
+
+    .outline-item.outline-lvl-2 {
+      font-weight: 500;
+      padding-left: 20px;
+      font-size: 12.5px;
+    }
+
+    .outline-item.outline-lvl-3 {
+      color: var(--ink-2);
+      padding-left: 34px;
+      font-size: 12px;
+    }
+
+    .outline-item.outline-lvl-4 {
+      color: var(--ink-3);
+      padding-left: 46px;
+      font-size: 11.5px;
+    }
+
     .outline-title {
       overflow: hidden;
       text-overflow: ellipsis;
@@ -626,6 +653,53 @@
       font-weight: 700;
       color: var(--ink);
       line-height: 1.35;
+    }
+
+    .sec-block.sec-lvl-1 > .sec-head {
+      margin-top: 10px;
+      padding: 6px 0 10px 10px;
+      border-left: 4px solid var(--accent);
+      border-bottom: 2px solid var(--line);
+    }
+
+    .sec-block.sec-lvl-1 > .sec-head .sec-h-title {
+      font-size: 21px;
+      font-weight: 800;
+    }
+
+    .sec-block.sec-lvl-2 > .sec-head {
+      padding: 2px 0 7px 8px;
+      border-left: 3px solid var(--accent-soft);
+      border-bottom: 1px solid var(--line);
+    }
+
+    .sec-block.sec-lvl-2 > .sec-head .sec-h-title {
+      font-size: 17px;
+      font-weight: 700;
+    }
+
+    .sec-block.sec-lvl-3 > .sec-head {
+      padding-bottom: 4px;
+      border-bottom: none;
+      margin-bottom: 10px;
+    }
+
+    .sec-block.sec-lvl-3 > .sec-head .sec-h-title {
+      font-size: 15px;
+      font-weight: 600;
+      color: var(--ink-2);
+    }
+
+    .sec-block.sec-lvl-4 > .sec-head {
+      padding-bottom: 2px;
+      border-bottom: none;
+      margin-bottom: 8px;
+    }
+
+    .sec-block.sec-lvl-4 > .sec-head .sec-h-title {
+      font-size: 14px;
+      font-weight: 600;
+      color: var(--ink-3);
     }
 
     .sec-h-prev {
@@ -3846,8 +3920,9 @@
           } else if (hasChanges) {
             marks += '<span class="mark-diff"></span>';
           }
+          var lvlCls = " outline-lvl-" + (s.level || 1);
           html.push(
-            '<button type="button" class="outline-item' + active + '" data-jump-sec="' + esc(s.id) + '">' +
+            '<button type="button" class="outline-item' + lvlCls + active + '" data-jump-sec="' + esc(s.id) + '">' +
               '<span class="outline-title">' + esc(s.heading) + "</span>" +
               '<span class="outline-marks">' + marks + "</span>" +
             "</button>"
@@ -4209,10 +4284,12 @@
 
           var secHeadingLow = (sec.heading || "").toLowerCase();
           var isRefSecCls = (secHeadingLow.indexOf("reference") !== -1 || (sec.heading || "").indexOf("参考文献") !== -1) ? " is-ref-sec" : "";
+          var secLvl = sec.level || 1;
+          var hTag = secLvl === 1 ? "h2" : (secLvl === 2 ? "h3" : "h4");
           parts.push(
-            '<article class="sec-block' + isRefSecCls + '" id="block-' + esc(sec.id) + '" data-sec-block="' + esc(sec.id) + '">' +
+            '<article class="sec-block sec-lvl-' + secLvl + isRefSecCls + '" id="block-' + esc(sec.id) + '" data-sec-block="' + esc(sec.id) + '">' +
               '<div class="sec-head">' +
-                '<div class="sec-h-left"><h2 class="sec-h-title">' + esc(sec.heading) + "</h2>" + prevHtml +
+                '<div class="sec-h-left"><' + hTag + ' class="sec-h-title">' + esc(sec.heading) + "</" + hTag + ">" + prevHtml +
                   (ms.is_readonly ? "" : '<div class="scope-tools">' +
                     (isFront(ms,sec)
                       ? scopeButton("title","批注论文标题") : scopeButton("heading","批注标题")) +
@@ -4304,7 +4381,7 @@
         if (!rawToken) return "";
         var s = String(rawToken).trim();
         var isSupp = /(?:^|\b)(?:Supplementary|Supp\.?|附图)/i.test(s);
-        var m = s.match(/([Ss]?\d+)(?:\s*[（(]?([a-z])(?:\s*([–\-、,])\s*[a-z])*[）)]?)?/i);
+        var m = s.match(/([Ss]?\d+(?:\.\d+)?)(?:\s*[（(]?([a-z])(?:\s*([–\-、,])\s*[a-z])*[）)]?)?/i);
         if (!m) return "";
         var num = m[1].toUpperCase();
         if (isSupp && num.charAt(0) !== "S") num = "S" + num;
@@ -4333,7 +4410,7 @@
         var hasRefs = refIndex && Object.keys(refIndex).length > 0;
         if (!hasFigs && !hasTbls && !hasRefs) return;
 
-        var figRe = /(?:Supplementary\s+)?(?:Figs?\.|Figures?)\s*(S?\d+)(?:\s*\(?[a-z](?:\s*[–\-,]\s*[a-z])*\)?)?|(?:附图|图)\s*(S?\d+)(?:\s*[（(]?[a-z](?:\s*[–\-、,]\s*[a-z])*[）)]?)?/gi;
+        var figRe = /(?:Supplementary\s+)?(?:Figs?\.|Figures?)\s*(S?\d+(?:\.\d+)?)(?:\s*\(?[a-z](?:\s*[–\-,]\s*[a-z])*\)?)?|(?:附图|图)\s*(S?\d+(?:\.\d+)?)(?:\s*[（(]?[a-z](?:\s*[–\-、,]\s*[a-z])*[）)]?)?/gi;
         var tblRe = /(?:Supplementary\s+)?(?:Tables?)\s*(S?\d+)|(?:附表|表)\s*(S?\d+)/gi;
         var citeRe = /\b([A-ZÀ-ÖØ-Þ][A-Za-zÀ-ÖØ-öø-ÿ'\-]{1,28})(?:\s+et\s+al\.|\s+(?:and|&)\s+[A-ZÀ-ÖØ-Þ][A-Za-zÀ-ÖØ-öø-ÿ'\-]{1,28})?,?\s*\(?((?:19|20)\d{2}[a-z]?)\)?|([\u4e00-\u9fff]{2,4})(?:等)?[，,\s]*[（(]?((?:19|20)\d{2}[a-z]?)[）)]?|\[([\d\s,，;；、–—−-]+)\]/g;
 

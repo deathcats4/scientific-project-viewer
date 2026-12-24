@@ -180,10 +180,10 @@ TOKEN_RE = re.compile(
     r"[\u4e00-\u9fff]|[A-Za-z0-9]+(?:[._/-][A-Za-z0-9]+)*|\s+|.",
     re.DOTALL,
 )
-HEADING_RE = re.compile(r"^(#{1,4})\s+(.+?)\s*$")
+HEADING_RE = re.compile(r"^(#{1,5})\s+(.+?)\s*$")
 TEX_SECTION_RE = re.compile(r"^\\(?:chapter|(?:sub)*section|paragraph)\*?\{(.+?)\}")
 FIGURE_ID_RE = re.compile(
-    r"(?:^|[_\-\s/\\])(?:fig(?:ure)?\.?[_\-\s]?([sS]?\d{1,3}(?:[a-z](?=[_\-\s.]|$))?)|图[_\-\s]?([sS]?\d{1,3}(?:[a-z](?=[_\-\s.]|$))?))",
+    r"(?:^|[_\-\s/\\])(?:fig(?:ure)?\.?[_\-\s]?([sS]?\d{1,3}(?:\.\d{1,3})?(?:[a-z](?=[_\-\s.]|$))?)|图[_\-\s]?([sS]?\d{1,3}(?:\.\d{1,3})?(?:[a-z](?=[_\-\s.]|$))?))",
     re.IGNORECASE,
 )
 
@@ -235,6 +235,7 @@ class DiffSection:
     section_id: str = ""
     section_key: str = ""
     has_changes: bool = False
+    level: int = 1
 
 
 @dataclasses.dataclass
@@ -278,7 +279,7 @@ class FigureVersion:
 @dataclasses.dataclass
 class FigureItem:
     label: str
-    sort_key: tuple[int, int, str]
+    sort_key: tuple[int, tuple[int, int], str]
     rel_path: str
     abs_path: Path
     size: int
@@ -472,10 +473,67 @@ def _extract_docx_table_md(tbl_el: ET.Element, ns: dict[str, str]) -> str | None
     return "\n".join(lines)
 
 
+def _parse_docx_style_levels(zf: zipfile.ZipFile, ns: dict[str, str], w_ns: str) -> dict[str, int]:
+    """Resolve Word styleId -> 0-based outline heading level (0..3) from word/styles.xml."""
+    if "word/styles.xml" not in zf.NameToInfo:
+        return {}
+    info = zf.getinfo("word/styles.xml")
+    if info.file_size > 2 * 1024 * 1024:
+        return {}
+    raw_bytes = zf.read(info)
+    if b"<!DOCTYPE" in raw_bytes[:1024] or b"<!ENTITY" in raw_bytes[:1024]:
+        return {}
+    try:
+        styles_root = ET.fromstring(raw_bytes)
+    except ET.ParseError:
+        return {}
+    raw: dict[str, tuple[str, int | None, str]] = {}
+    for st in styles_root.findall("w:style", ns):
+        sid = st.attrib.get(f"{w_ns}styleId", "")
+        if not sid:
+            continue
+        name_el = st.find("w:name", ns)
+        name_low = (name_el.attrib.get(f"{w_ns}val", "") if name_el is not None else "").strip().lower()
+        ol_el = st.find("./w:pPr/w:outlineLvl", ns)
+        ol_val: int | None = None
+        if ol_el is not None:
+            try:
+                ol_val = int(ol_el.attrib.get(f"{w_ns}val", ""))
+            except ValueError:
+                ol_val = None
+        based_el = st.find("w:basedOn", ns)
+        based = based_el.attrib.get(f"{w_ns}val", "") if based_el is not None else ""
+        raw[sid] = (name_low, ol_val, based)
+
+    resolved: dict[str, int] = {}
+
+    def resolve_ol(sid: str, depth: int = 0) -> int | None:
+        if not sid or sid not in raw or depth > 10:
+            return None
+        name_low, ol_val, based = raw[sid]
+        if ol_val is not None:
+            return ol_val
+        m_name = re.match(r"^(?:heading|标题)\s*([1-4])$", name_low)
+        if m_name:
+            return int(m_name.group(1)) - 1
+        return resolve_ol(based, depth + 1)
+
+    for sid, (name_low, _, _) in raw.items():
+        if name_low.startswith("toc") or "table of" in name_low or "index" in name_low:
+            continue
+        ol = resolve_ol(sid)
+        if ol is not None and 0 <= ol <= 3:
+            resolved[sid] = ol
+    return resolved
+
+
 def extract_docx_text_safe(path: Path) -> str | None:
     """Bounded stdlib extractor for .docx body paragraphs, tables, and tracked insertions."""
+    ns = {"w": "http://schemas.openxmlformats.org/wordprocessingml/2006/main"}
+    w_ns = f"{{{ns['w']}}}"
+    style_levels: dict[str, int] = {}
     try:
-        if path.stat().st_size > 15 * 1024 * 1024:
+        if path.stat().st_size > 50 * 1024 * 1024:
             return None
         with zipfile.ZipFile(path, "r") as zf:
             if "word/document.xml" not in zf.namelist():
@@ -484,14 +542,13 @@ def extract_docx_text_safe(path: Path) -> str | None:
             if info.file_size > 5 * 1024 * 1024:
                 return None
             xml_bytes = zf.read(info)
+            style_levels = _parse_docx_style_levels(zf, ns, w_ns)
         if b"<!DOCTYPE" in xml_bytes[:1024] or b"<!ENTITY" in xml_bytes[:1024]:
             return None
         root_el = ET.fromstring(xml_bytes)
     except (OSError, zipfile.BadZipFile, ET.ParseError, KeyError, RuntimeError):
         return None
 
-    ns = {"w": "http://schemas.openxmlformats.org/wordprocessingml/2006/main"}
-    w_ns = f"{{{ns['w']}}}"
     body = root_el.find("./w:body", ns)
     if body is None:
         return None
@@ -516,15 +573,32 @@ def extract_docx_text_safe(path: Path) -> str | None:
             if not line:
                 continue
             pstyle = child.find("./w:pPr/w:pStyle", ns)
-            style_val = (pstyle.attrib.get(f"{w_ns}val") or "").lower() if pstyle is not None else ""
+            style_raw = (pstyle.attrib.get(f"{w_ns}val") or "") if pstyle is not None else ""
+            style_val = style_raw.lower()
+            p_ol_el = child.find("./w:pPr/w:outlineLvl", ns)
+            heading_lvl: int | None = None
+            if p_ol_el is not None:
+                try:
+                    ol_num = int(p_ol_el.attrib.get(f"{w_ns}val", ""))
+                    if 0 <= ol_num <= 3:
+                        heading_lvl = ol_num
+                except ValueError:
+                    pass
+            elif style_raw in style_levels:
+                heading_lvl = style_levels[style_raw]
+            elif "heading1" in style_val or style_val == "1":
+                heading_lvl = 0
+            elif "heading2" in style_val or style_val == "2":
+                heading_lvl = 1
+            elif "heading3" in style_val or style_val == "3":
+                heading_lvl = 2
+            elif "heading4" in style_val or style_val == "4":
+                heading_lvl = 3
+
             if re.fullmatch(r"(?:references?|参考文献)\s*[:：]?", line, re.I):
                 blocks.append(f"## {line}")
-            elif "heading1" in style_val or style_val == "1":
-                blocks.append(f"## {line}")
-            elif "heading2" in style_val or style_val == "2":
-                blocks.append(f"### {line}")
-            elif "heading3" in style_val or style_val == "3":
-                blocks.append(f"#### {line}")
+            elif heading_lvl is not None:
+                blocks.append(f"{'#' * (heading_lvl + 2)} {line}")
             else:
                 blocks.append(line)
         elif child.tag == f"{w_ns}tbl":
@@ -537,7 +611,7 @@ def extract_docx_text_safe(path: Path) -> str | None:
 def extract_docx_comments_safe(path: Path) -> list[DecisionItem]:
     """Extract native Word review comments from word/comments.xml (read-only, bounded)."""
     try:
-        if path.stat().st_size > 15 * 1024 * 1024:
+        if path.stat().st_size > 50 * 1024 * 1024:
             return []
         with zipfile.ZipFile(path, "r") as zf:
             if "word/comments.xml" not in zf.namelist():
@@ -1291,23 +1365,30 @@ def collect_companions(
     return items[:6]
 
 
-def parse_figure_label(name: str) -> tuple[str, tuple[int, int, str]] | None:
+def _fmt_fig_num(num_key: tuple[int, int]) -> str:
+    return f"{num_key[0]}.{num_key[1]}" if num_key[1] else str(num_key[0])
+
+
+def parse_figure_label(name: str) -> tuple[str, tuple[int, tuple[int, int], str]] | None:
     low = name.lower()
     if "graphical_abstract" in low or "graphical-abstract" in low or low.startswith("ga_") or low.startswith("toc_"):
-        return "GA", (2, 0, low)
+        return "GA", (2, (0, 0), low)
     m = FIGURE_ID_RE.search(name)
     if not m:
         return None
     raw = (m.group(1) or m.group(2) or "").strip()
-    m_parts = re.match(r"^([sS]?)(\d{1,3})([a-zA-Z]?)$", raw)
+    m_parts = re.match(r"^([sS]?)(\d{1,3})(?:\.(\d{1,3}))?([a-zA-Z]?)$", raw)
     if not m_parts:
         return None
     is_supp = bool(m_parts.group(1))
     num = int(m_parts.group(2))
-    panel = m_parts.group(3).lower()
+    sub = int(m_parts.group(3)) if m_parts.group(3) else 0
+    panel = m_parts.group(4).lower()
+    num_key = (num, sub)
+    num_str = _fmt_fig_num(num_key)
     if is_supp:
-        return f"Fig. S{num}{panel}", (1, num, panel or "")
-    return f"Fig. {num}{panel}", (0, num, panel or "")
+        return f"Fig. S{num_str}{panel}", (1, num_key, panel or "")
+    return f"Fig. {num_str}{panel}", (0, num_key, panel or "")
 
 
 def _path_has_excluded_fig_dir(rel_path: str) -> bool:
@@ -1326,41 +1407,50 @@ def _path_has_excluded_fig_dir(rel_path: str) -> bool:
     return False
 
 
-def _extract_cited_figure_refs(active_texts: list[str]) -> tuple[set[int], set[int], set[str]]:
-    """Extract cited main numbers, supplementary numbers, and explicit subpanel labels (e.g. Fig. 3b)."""
-    cited_nums: set[int] = set()
-    cited_supp: set[int] = set()
+def _extract_cited_figure_refs(active_texts: list[str]) -> tuple[set[tuple[int, int]], set[tuple[int, int]], set[str]]:
+    """Extract cited main numbers, supplementary numbers, and explicit subpanel labels (e.g. Fig. 3b or Fig. 2.3)."""
+    cited_nums: set[tuple[int, int]] = set()
+    cited_supp: set[tuple[int, int]] = set()
     cited_panels: set[str] = set()
     main_group_re = re.compile(
-        r"(?:\b(?:Figs?|Figures?)\.?\s*(?!S)(\d{1,3}(?:[a-z](?=\b|[\s,.;:）)]|$))?(?:\s*(?:[–\-]|,|、|and|&|和)\s*\d{1,3}(?:[a-z](?=\b|[\s,.;:）)]|$))?)*)"
-        r"|(?<!附)图\s*(?!S)(\d{1,3}(?:[a-z](?=\b|[\s,.;:）)]|$))?(?:\s*(?:[–\-]|,|、|和)\s*\d{1,3}(?:[a-z](?=\b|[\s,.;:）)]|$))?)*))",
+        r"(?:\b(?:Figs?|Figures?)\.?\s*(?!S)(\d{1,3}(?:\.\d{1,3})?(?:[a-z](?=\b|[\s,.;:）)]|$))?(?:\s*(?:[–\-]|,|、|and|&|和)\s*\d{1,3}(?:\.\d{1,3})?(?:[a-z](?=\b|[\s,.;:）)]|$))?)*)"
+        r"|(?<!附)图\s*(?!S)(\d{1,3}(?:\.\d{1,3})?(?:[a-z](?=\b|[\s,.;:）)]|$))?(?:\s*(?:[–\-]|,|、|和)\s*\d{1,3}(?:\.\d{1,3})?(?:[a-z](?=\b|[\s,.;:）)]|$))?)*))",
         re.IGNORECASE,
     )
     supp_group_re = re.compile(
-        r"(?:\b(?:Figs?|Figures?)\.?\s*S(\d{1,3}(?:[a-z](?=\b|[\s,.;:）)]|$))?(?:\s*(?:[–\-]|,|、|and|&|和)\s*S?\d{1,3}(?:[a-z](?=\b|[\s,.;:）)]|$))?)*)"
-        r"|附图\s*S?(\d{1,3}(?:[a-z](?=\b|[\s,.;:）)]|$))?(?:\s*(?:[–\-]|,|、|和)\s*S?\d{1,3}(?:[a-z](?=\b|[\s,.;:）)]|$))?)*))",
+        r"(?:\b(?:Figs?|Figures?)\.?\s*S(\d{1,3}(?:\.\d{1,3})?(?:[a-z](?=\b|[\s,.;:）)]|$))?(?:\s*(?:[–\-]|,|、|and|&|和)\s*S?\d{1,3}(?:\.\d{1,3})?(?:[a-z](?=\b|[\s,.;:）)]|$))?)*)"
+        r"|附图\s*S?(\d{1,3}(?:\.\d{1,3})?(?:[a-z](?=\b|[\s,.;:）)]|$))?(?:\s*(?:[–\-]|,|、|和)\s*S?\d{1,3}(?:\.\d{1,3})?(?:[a-z](?=\b|[\s,.;:）)]|$))?)*))",
         re.IGNORECASE,
     )
 
-    def _expand_num_list(expr: str, dest: set[int], is_supp: bool) -> None:
+    def _expand_num_list(expr: str, dest: set[tuple[int, int]], is_supp: bool) -> None:
         cleaned = re.sub(r"\bS", "", expr, flags=re.IGNORECASE)
         for token in re.split(r"[,、&]|\band\b|和", cleaned, flags=re.IGNORECASE):
             tok = token.strip()
             if not tok:
                 continue
-            m_rng = re.match(r"^(\d{1,3})\s*[–\-]\s*(\d{1,3})$", tok)
+            m_rng = re.match(r"^(\d{1,3})(?:\.(\d{1,3}))?\s*[–\-]\s*(\d{1,3})(?:\.(\d{1,3}))?$", tok)
             if m_rng:
-                a, b = int(m_rng.group(1)), int(m_rng.group(2))
-                for n in range(a, min(b, a + 20) + 1):
-                    dest.add(n)
+                a1, a2, b1, b2 = int(m_rng.group(1)), int(m_rng.group(2) or 0), int(m_rng.group(3)), int(m_rng.group(4) or 0)
+                if a2 == 0 and b2 == 0:
+                    for n in range(a1, min(b1, a1 + 20) + 1):
+                        dest.add((n, 0))
+                elif a1 == b1 and a2 > 0 and b2 >= a2:
+                    for s in range(a2, min(b2, a2 + 20) + 1):
+                        dest.add((a1, s))
+                else:
+                    dest.add((a1, a2))
+                    dest.add((b1, b2))
             else:
-                m_one = re.match(r"^(\d{1,3})([a-zA-Z]?)$", tok)
+                m_one = re.match(r"^(\d{1,3})(?:\.(\d{1,3}))?([a-zA-Z]?)$", tok)
                 if m_one:
                     num = int(m_one.group(1))
-                    panel = m_one.group(2).lower()
-                    dest.add(num)
+                    sub = int(m_one.group(2)) if m_one.group(2) else 0
+                    panel = m_one.group(3).lower()
+                    num_key = (num, sub)
+                    dest.add(num_key)
                     if panel:
-                        cited_panels.add(f"Fig. {'S' if is_supp else ''}{num}{panel}")
+                        cited_panels.add(f"Fig. {'S' if is_supp else ''}{_fmt_fig_num(num_key)}{panel}")
 
     for txt in active_texts:
         for m in main_group_re.finditer(txt):
@@ -1371,14 +1461,14 @@ def _extract_cited_figure_refs(active_texts: list[str]) -> tuple[set[int], set[i
 
 
 def embedded_word_figures(entry: FileEntry) -> list[FigureItem]:
-    """Only trust unique, adjacent image/caption pairs with an internal JPEG/PNG target."""
+    """Only trust unique, adjacent image/caption pairs with an internal JPEG/PNG/EMF target."""
     items: dict[str, FigureItem] = {}
     ambiguous = set()
     ns = {"a": "http://schemas.openxmlformats.org/drawingml/2006/main",
           "w": "http://schemas.openxmlformats.org/wordprocessingml/2006/main"}
     rid = "{http://schemas.openxmlformats.org/officeDocument/2006/relationships}embed"
-    budget = 24 * 1024 * 1024
-    if entry.size > 15 * 1024 * 1024:
+    budget = 40 * 1024 * 1024
+    if entry.size > 50 * 1024 * 1024:
         return []
     try:
         with zipfile.ZipFile(entry.abs_path) as z:
@@ -1402,7 +1492,7 @@ def embedded_word_figures(entry: FileEntry) -> list[FigureItem]:
                 if len(pics) != 1 or caption.tag != f"{{{ns['w']}}}p":
                     continue
                 title = _extract_docx_para_text(caption, ns)
-                m = re.match(r"^(?:图|fig(?:ure)?\.?)\s*([sS]?\d{1,3})(?=\s|[.:：。])", title, re.I)
+                m = re.match(r"^(?:图|fig(?:ure)?\.?)\s*([sS]?\d{1,3}(?:\.\d{1,3})?)(?=\s|[.:：。\u3000])", title, re.I)
                 if not m:
                     continue
                 parsed = parse_figure_label("Fig " + m[1])
@@ -1413,25 +1503,46 @@ def embedded_word_figures(entry: FileEntry) -> list[FigureItem]:
                     ambiguous.add(label)
                     continue
                 target = rels.get(pics[0].get(rid), "")
-                if not re.fullmatch(r"media/[^/\\]+[.](?:jpe?g|png)", target, re.I):
+                if not re.fullmatch(r"media/[^/\\]+[.](?:jpe?g|png|emf)", target, re.I):
                     continue
                 member = "word/" + target
                 if member not in z.NameToInfo:
                     continue
                 info = z.getinfo(member)
-                if info.file_size > min(MAX_PREVIEW_IMAGE_BYTES, budget):
+                is_emf = target.lower().endswith(".emf")
+                if not is_emf and info.file_size > min(MAX_PREVIEW_IMAGE_BYTES, budget):
                     continue
-                budget -= info.file_size
+                if is_emf and info.file_size > 20 * 1024 * 1024:
+                    continue
                 raw = z.read(info)
-                if raw.startswith(b"\x89PNG\r\n\x1a\n"):
+                fmt_tag = ""
+                if is_emf:
+                    try:
+                        import io
+                        from PIL import Image
+                        with Image.open(io.BytesIO(raw)) as im:
+                            im.load()
+                            buf = io.BytesIO()
+                            im.save(buf, format="PNG")
+                            raw = buf.getvalue()
+                        if len(raw) > min(MAX_PREVIEW_IMAGE_BYTES, budget):
+                            continue
+                        mime = "png"
+                        fmt_tag = "Word · EMF→PNG"
+                    except Exception:
+                        continue
+                elif raw.startswith(b"\x89PNG\r\n\x1a\n"):
                     mime = "png"
+                    fmt_tag = "Word · PNG"
                 elif raw.startswith(b"\xff\xd8\xff"):
                     mime = "jpeg"
+                    fmt_tag = "Word · JPEG"
                 else:
                     continue
+                budget -= len(raw)
                 uri = f"data:image/{mime};base64," + base64.b64encode(raw).decode("ascii")
                 items[label] = FigureItem(label, key, entry.rel_path + "!/" + member, entry.abs_path,
-                                          len(raw), entry.mtime, True, "Word · " + mime.upper(),
+                                          len(raw), entry.mtime, True, fmt_tag,
                                           uri, uri, embedded=True)
     except (KeyError, ValueError, OSError, RuntimeError, zipfile.BadZipFile, ET.ParseError):
         return []
@@ -1473,8 +1584,8 @@ def collect_figures(
     cited_nums, cited_supp, cited_panels = _extract_cited_figure_refs(active_texts)
 
     best_by_label: dict[str, tuple[tuple[int, float, int], FigureItem]] = {}
-    found_main_nums: set[int] = set()
-    found_supp_nums: set[int] = set()
+    found_main_nums: set[tuple[int, int]] = set()
+    found_supp_nums: set[tuple[int, int]] = set()
     found_labels: set[str] = set()
     found_panel_bases: set[str] = set()
     for e in cands:
@@ -1483,7 +1594,7 @@ def collect_figures(
             label, sort_key = parsed
             found_labels.add(label)
             if sort_key[2]:
-                found_panel_bases.add(f"Fig. {'S' if sort_key[0] == 1 else ''}{sort_key[1]}")
+                found_panel_bases.add(f"Fig. {'S' if sort_key[0] == 1 else ''}{_fmt_fig_num(sort_key[1])}")
             if sort_key[0] == 0:
                 found_main_nums.add(sort_key[1])
             elif sort_key[0] == 1:
@@ -1495,7 +1606,7 @@ def collect_figures(
         elif explicit_dir_used:
             # Preserve unnumbered figures inside explicit figure directory (e.g. workflow.png)
             label = e.stem[:28]
-            sort_key = (3, 0, e.name.lower())
+            sort_key = (3, (0, 0), e.name.lower())
         else:
             continue
 
@@ -1546,8 +1657,8 @@ def collect_figures(
         else:
             item.previewable = False
 
-    missing_figs = [f"Fig. {n}" for n in sorted(cited_nums - found_main_nums)] + [
-        f"Fig. S{n}" for n in sorted(cited_supp - found_supp_nums)
+    missing_figs = [f"Fig. {_fmt_fig_num(n)}" for n in sorted(cited_nums - found_main_nums)] + [
+        f"Fig. S{_fmt_fig_num(n)}" for n in sorted(cited_supp - found_supp_nums)
     ]
     # Flag missing subpanels only when that figure is organized as separate panel files (e.g. Fig. 3a exists, Fig. 3b missing)
     for plbl in sorted(cited_panels):
@@ -1555,9 +1666,9 @@ def collect_figures(
         if base_lbl in found_panel_bases and plbl not in found_labels and base_lbl not in found_labels:
             missing_figs.append(plbl)
     unreferenced_figs = (
-        [f"Fig. {n}" for n in sorted(found_main_nums - cited_nums)] if cited_nums else []
+        [f"Fig. {_fmt_fig_num(n)}" for n in sorted(found_main_nums - cited_nums)] if cited_nums else []
     ) + (
-        [f"Fig. S{n}" for n in sorted(found_supp_nums - cited_supp)] if cited_supp else []
+        [f"Fig. S{_fmt_fig_num(n)}" for n in sorted(found_supp_nums - cited_supp)] if cited_supp else []
     )
     diagnostics = {
         "missing_figures": missing_figs,
@@ -1669,10 +1780,29 @@ LIST_ITEM_START_RE = re.compile(r"^(?:[-*+]\s+|\d{1,3}[.)]\s+|\[\d{1,3}\]\s+)")
 REF_AUTHOR_START_RE = re.compile(r"^[A-ZÀ-ÖØ-Þ][A-Za-zÀ-ÖØ-öø-ÿ'\- ]{1,32},\s+[A-Z]")
 
 
-def split_into_sections(text: str) -> list[tuple[str, list[str]]]:
+def _heading_level_from_line(line: str) -> int:
+    m_md = HEADING_RE.match(line)
+    if m_md:
+        hashes = len(m_md.group(1))
+        return 1 if hashes <= 2 else min(hashes - 1, 4)
+    m_tex = re.match(r"^\\(chapter|(?:sub)*section|paragraph)\*?\{", line)
+    if m_tex:
+        cmd = m_tex.group(1)
+        if cmd == "chapter":
+            return 1
+        if cmd == "section":
+            return 2
+        if cmd == "subsection":
+            return 3
+        return 4
+    return 1
+
+
+def _split_into_sections_with_levels(text: str) -> list[tuple[str, list[str], int]]:
     lines = text.splitlines()
-    sections: list[tuple[str, list[str]]] = []
+    sections: list[tuple[str, list[str], int]] = []
     curr_heading = "题头"
+    curr_level = 1
     has_explicit_heading = False
     buf: list[str] = []
     seen_en_abstract = False
@@ -1706,8 +1836,9 @@ def split_into_sections(text: str) -> list[tuple[str, list[str]]]:
         if re.match(r"^\\begin\{abstract\}$", stripped, re.IGNORECASE):
             flush_para(curr_paras)
             if curr_paras or has_explicit_heading:
-                sections.append((curr_heading, curr_paras))
+                sections.append((curr_heading, curr_paras, curr_level))
             curr_heading = "Abstract"
+            curr_level = 1
             has_explicit_heading = True
             curr_paras = []
             continue
@@ -1718,8 +1849,9 @@ def split_into_sections(text: str) -> list[tuple[str, list[str]]]:
             flush_para(curr_paras)
             # Chinese journals often transition from English Abstract block to untitled Intro after `---`
             if seen_en_abstract and curr_paras:
-                sections.append((curr_heading, curr_paras))
+                sections.append((curr_heading, curr_paras, curr_level))
                 curr_heading = "引言"
+                curr_level = 1
                 has_explicit_heading = True
                 curr_paras = []
                 seen_en_abstract = False
@@ -1729,14 +1861,17 @@ def split_into_sections(text: str) -> list[tuple[str, list[str]]]:
         if m_h:
             flush_para(curr_paras)
             if curr_paras or has_explicit_heading:
-                sections.append((curr_heading, curr_paras))
+                sections.append((curr_heading, curr_paras, curr_level))
             raw_h = strip_md_inline(m_h.group(2) if HEADING_RE.match(line) else m_h.group(1))
+            next_level = _heading_level_from_line(line)
             # Only relabel second H1 as "英文摘要" in Chinese-journal manuscripts after Chinese abstract
             if has_cjk_doc and seen_zh_abstract and not seen_en_abstract and sections and line.startswith("# ") and not CJK_RE.search(raw_h):
                 curr_heading = "英文摘要"
+                curr_level = 1
                 seen_en_abstract = True
             else:
                 curr_heading = raw_h
+                curr_level = next_level
                 if "摘要" in raw_h:
                     seen_zh_abstract = True
             has_explicit_heading = True
@@ -1747,8 +1882,9 @@ def split_into_sections(text: str) -> list[tuple[str, list[str]]]:
         if re.match(r"^摘\s*要\s*[：:]", stripped) and curr_heading != "摘要":
             flush_para(curr_paras)
             if curr_paras or has_explicit_heading:
-                sections.append((curr_heading, curr_paras))
+                sections.append((curr_heading, curr_paras, curr_level))
             curr_heading = "摘要"
+            curr_level = 1
             has_explicit_heading = True
             seen_zh_abstract = True
             curr_paras = []
@@ -1770,8 +1906,12 @@ def split_into_sections(text: str) -> list[tuple[str, list[str]]]:
 
     flush_para(curr_paras)
     if curr_paras or has_explicit_heading:
-        sections.append((curr_heading, curr_paras))
+        sections.append((curr_heading, curr_paras, curr_level))
     return sections
+
+
+def split_into_sections(text: str) -> list[tuple[str, list[str]]]:
+    return [(h, p) for h, p, _ in _split_into_sections_with_levels(text)]
 
 
 def count_meaningful_tokens(tokens: list[str]) -> int:
@@ -2058,10 +2198,10 @@ def diff_paragraph_list_full(old_paras: list[str], new_paras: list[str]) -> list
 
 
 def compute_document_sections(old_text: str | None, new_text: str) -> list[DiffSection]:
-    new_secs = split_into_sections(new_text)
+    new_secs = _split_into_sections_with_levels(new_text)
     if old_text is None:
         sections: list[DiffSection] = []
-        for idx, (nh, np) in enumerate(new_secs):
+        for idx, (nh, np, nlvl) in enumerate(new_secs):
             paras = diff_paragraph_list_full(np, np)
             sections.append(
                 DiffSection(
@@ -2072,24 +2212,25 @@ def compute_document_sections(old_text: str | None, new_text: str) -> list[DiffS
                     section_id=f"sec-{idx}",
                     section_key=normalize_section_key(nh),
                     has_changes=False,
+                    level=nlvl,
                 )
             )
         return sections
 
-    old_secs = split_into_sections(old_text)
+    old_secs = _split_into_sections_with_levels(old_text)
     def comparable_heading(raw: str) -> str:
         label = re.sub(r"^(\d+(?:\.\d+)*)[.、．\s]+", r"\1 ", raw.strip().casefold())
         if re.fullmatch(r"(?:references?|参考文献)\s*[:：]?", label):
             return "references"
         return label
 
-    old_heads = [comparable_heading(h) for h, _ in old_secs]
-    new_heads = [comparable_heading(h) for h, _ in new_secs]
+    old_heads = [comparable_heading(h) for h, _, _ in old_secs]
+    new_heads = [comparable_heading(h) for h, _, _ in new_secs]
     sm = difflib.SequenceMatcher(None, old_heads, new_heads, autojunk=False)
 
     sections = []
 
-    def append_sec(heading: str, paras: list[DiffParagraph], prev_heading: str | None = None) -> None:
+    def append_sec(heading: str, paras: list[DiffParagraph], prev_heading: str | None = None, level: int = 1) -> None:
         add_n = sum(p.added_units for p in paras)
         del_n = sum(p.deleted_units for p in paras)
         changed = any(p.kind != "equal" for p in paras) or (bool(prev_heading) and prev_heading != heading)
@@ -2103,33 +2244,34 @@ def compute_document_sections(old_text: str | None, new_text: str) -> list[DiffS
                 section_id=f"sec-{len(sections)}",
                 section_key=normalize_section_key(heading),
                 has_changes=changed,
+                level=level,
             )
         )
 
     for tag, i1, i2, j1, j2 in sm.get_opcodes():
         if tag == "equal":
             for k in range(i2 - i1):
-                oh, op = old_secs[i1 + k]
-                nh, np = new_secs[j1 + k]
-                append_sec(nh, diff_paragraph_list_full(op, np), prev_heading=oh)
+                oh, op, _ = old_secs[i1 + k]
+                nh, np, nlvl = new_secs[j1 + k]
+                append_sec(nh, diff_paragraph_list_full(op, np), prev_heading=oh, level=nlvl)
         elif tag == "delete":
-            for oh, op in old_secs[i1:i2]:
-                append_sec(oh, diff_paragraph_list_full(op, []))
+            for oh, op, olvl in old_secs[i1:i2]:
+                append_sec(oh, diff_paragraph_list_full(op, []), level=olvl)
         elif tag == "insert":
-            for nh, np in new_secs[j1:j2]:
-                append_sec(nh, diff_paragraph_list_full([], np))
+            for nh, np, nlvl in new_secs[j1:j2]:
+                append_sec(nh, diff_paragraph_list_full([], np), level=nlvl)
         elif tag == "replace":
             old_slice = old_secs[i1:i2]
             new_slice = new_secs[j1:j2]
             common = min(len(old_slice), len(new_slice))
             for k in range(common):
-                oh, op = old_slice[k]
-                nh, np = new_slice[k]
-                append_sec(nh, diff_paragraph_list_full(op, np), prev_heading=oh)
-            for oh, op in old_slice[common:]:
-                append_sec(oh, diff_paragraph_list_full(op, []))
-            for nh, np in new_slice[common:]:
-                append_sec(nh, diff_paragraph_list_full([], np))
+                oh, op, _ = old_slice[k]
+                nh, np, nlvl = new_slice[k]
+                append_sec(nh, diff_paragraph_list_full(op, np), prev_heading=oh, level=nlvl)
+            for oh, op, olvl in old_slice[common:]:
+                append_sec(oh, diff_paragraph_list_full(op, []), level=olvl)
+            for nh, np, nlvl in new_slice[common:]:
+                append_sec(nh, diff_paragraph_list_full([], np), level=nlvl)
 
     return sections
 
@@ -2614,28 +2756,47 @@ def _serialize_diff_sections(
     compact: bool = False,
 ) -> list[dict[str, Any]]:
     caption_fig_re = re.compile(
-        r"^(?:图\s*(\d{1,3}[a-z]?)(?:\s*[:：.。|—–\-]|\s+[^\s]{2,})|Fig(?:ure)?\.?\s*(S?\d{1,3}[a-z]?)\s*[:：.|—–\-])",
+        r"^(?:图\s*(\d{1,3}(?:\.\d{1,3})?[a-z]?)(?:\s*[:：.。|—–\-]|\s+[^\s]{2,})|Fig(?:ure)?\.?\s*(S?\d{1,3}(?:\.\d{1,3})?[a-z]?)\s*[:：.|—–\-])",
         re.IGNORECASE,
     )
-    embedded_once: set[str] = set()
+    toc_sec_re = re.compile(r"(?:目录|插图清单|附表清单|list\s+of\s+figures|table\s+of\s+contents)", re.IGNORECASE)
+    toc_tail_re = re.compile(r"(?:[^\da-zA-Z.]|\s)\d{1,4}$")
+
+    def _match_caption_label(text: str) -> str:
+        m_cap = caption_fig_re.match(text)
+        if not m_cap:
+            return ""
+        raw_f = (m_cap.group(1) or m_cap.group(2) or "").strip()
+        m_fp = re.match(r"^([sS]?)(\d{1,3})(?:\.(\d{1,3}))?([a-zA-Z]?)$", raw_f)
+        if m_fp:
+            num_str = _fmt_fig_num((int(m_fp.group(2)), int(m_fp.group(3)) if m_fp.group(3) else 0))
+            return f"Fig. {'S' if m_fp.group(1) else ''}{num_str}{m_fp.group(4).lower()}"
+        return f"Fig. {raw_f}"
+
+    # Pre-select best paragraph anchor per figure label, skipping TOC/List-of-Figures entries when body caption exists.
+    chosen_fig_anchor: dict[str, tuple[str, int]] = {}
+    chosen_fig_is_toc: dict[str, bool] = {}
+    for s in sections:
+        sec_is_toc = bool(toc_sec_re.search(s.heading or ""))
+        for p in s.paragraphs:
+            if p.kind == "delete" or p.block_kind != "text":
+                continue
+            txt = p.plain_text.strip()
+            flbl = _match_caption_label(txt)
+            if not flbl or flbl not in available_figs:
+                continue
+            is_toc = sec_is_toc or bool(toc_tail_re.search(txt))
+            if flbl not in chosen_fig_anchor or (chosen_fig_is_toc[flbl] and not is_toc):
+                chosen_fig_anchor[flbl] = (s.section_id, p.para_index)
+                chosen_fig_is_toc[flbl] = is_toc
+
+    anchor_to_fig = {loc: flbl for flbl, loc in chosen_fig_anchor.items()}
     secs_json: list[dict[str, Any]] = []
     for s in sections:
         paras_json = []
         for p in s.paragraphs:
             pkey = f"{s.section_id}:{p.para_index}"
-            embed_fig = ""
-            if p.kind != "delete" and p.block_kind == "text":
-                m_cap = caption_fig_re.match(p.plain_text.strip())
-                if m_cap:
-                    raw_f = (m_cap.group(1) or m_cap.group(2) or "").strip()
-                    m_fp = re.match(r"^([sS]?)(\d{1,3})([a-zA-Z]?)$", raw_f)
-                    if m_fp:
-                        flbl = f"Fig. {'S' if m_fp.group(1) else ''}{int(m_fp.group(2))}{m_fp.group(3).lower()}"
-                    else:
-                        flbl = f"Fig. {raw_f}"
-                    if flbl in available_figs and flbl not in embedded_once:
-                        embed_fig = flbl
-                        embedded_once.add(flbl)
+            embed_fig = anchor_to_fig.get((s.section_id, p.para_index), "")
             is_eq_compact = compact and p.kind == "equal"
             paras_json.append(
                 {
@@ -2657,6 +2818,7 @@ def _serialize_diff_sections(
                 "id": s.section_id,
                 "key": s.section_key,
                 "heading": s.heading,
+                "level": s.level,
                 "prev_heading": s.prev_heading or "",
                 "added": s.added_units,
                 "deleted": s.deleted_units,
