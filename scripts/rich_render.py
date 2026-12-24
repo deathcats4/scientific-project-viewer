@@ -18,8 +18,16 @@ LATEX_SYMBOLS = {
     r"\div": "÷",
     r"\le": "≤",
     r"\leq": "≤",
+    r"\leqslant": "≤",
     r"\ge": "≥",
     r"\geq": "≥",
+    r"\geqslant": "≥",
+    r"\bot": "⊥",
+    r"\ell": "ℓ",
+    r"\limits": "",
+    r"\nolimits": "",
+    r"\displaystyle": "",
+    r"\textstyle": "",
     r"\neq": "≠",
     r"\ne": "≠",
     r"\approx": "≈",
@@ -97,8 +105,36 @@ LATEX_SYMBOLS = {
     r"\ ": " ",
     r"\quad": "  ",
     r"\qquad": "    ",
+    r"\!": "",
     r"\left": "",
     r"\right": "",
+    r"\ldots": "…",
+    r"\cdots": "⋯",
+    r"\dots": "…",
+    r"\lvert": "|",
+    r"\rvert": "|",
+    r"\vert": "|",
+    r"\prime": "′",
+    r"\sin": "sin",
+    r"\cos": "cos",
+    r"\tan": "tan",
+    r"\arctan": "arctan",
+    r"\arcsin": "arcsin",
+    r"\arccos": "arccos",
+    r"\lg": "lg",
+    r"\ln": "ln",
+    r"\log": "log",
+    r"\max": "max",
+    r"\min": "min",
+    r"\exp": "exp",
+    r"\sec": "sec",
+    r"\csc": "csc",
+    r"\cot": "cot",
+    r"\lim": "lim",
+    r"\sup": "sup",
+    r"\inf": "inf",
+    r"\arg": "arg",
+    r"\det": "det",
 }
 
 # Conservative cross-discipline allowlist for common chemical formulas, ions, isotopes & units
@@ -166,7 +202,7 @@ def _read_braced_group(s: str, pos: int) -> tuple[str, int]:
         if m:
             cmd = m.group(0)
             after_cmd = pos + len(cmd)
-            if cmd in (r"\text", r"\mathrm", r"\rm", r"\operatorname", r"\mathbf", r"\boldsymbol", r"\bm", r"\bar", r"\overline", r"\hat", r"\tilde", r"\vec", r"\sqrt"):
+            if cmd in (r"\text", r"\mathrm", r"\rm", r"\operatorname", r"\mathbf", r"\boldsymbol", r"\bm", r"\bar", r"\overline", r"\hat", r"\tilde", r"\vec", r"\sqrt", r"\mathcal", r"\mathbb", r"\dot", r"\ddot"):
                 arg, end_pos = _read_braced_group(s, after_cmd)
                 return f"{cmd}{{{arg}}}", end_pos
             return cmd, after_cmd
@@ -194,6 +230,15 @@ def render_latex_expr(expr: str) -> str:
             if m_cmd:
                 cmd = "\\" + m_cmd.group(1)
                 i += len(m_cmd.group(0))
+                if cmd == r"\mkern":
+                    m_mu = re.match(r"\s*[-+]?\d*(?:\.\d+)?\s*mu\b", expr[i:])
+                    if m_mu:
+                        i += len(m_mu.group(0))
+                    continue
+                if cmd == r"\mathop":
+                    grp, i = _read_braced_group(expr, i)
+                    out.append(render_latex_expr(grp))
+                    continue
                 if cmd in (r"\text", r"\mathrm", r"\rm", r"\operatorname"):
                     grp, i = _read_braced_group(expr, i)
                     out.append(f'<span class="math-rm">{html.escape(grp)}</span>')
@@ -217,6 +262,18 @@ def render_latex_expr(expr: str) -> str:
                 if cmd == r"\vec":
                     grp, i = _read_braced_group(expr, i)
                     out.append(f'<strong class="math-rm">{render_latex_expr(grp)}</strong>')
+                    continue
+                if cmd in (r"\mathcal", r"\mathbb"):
+                    grp, i = _read_braced_group(expr, i)
+                    out.append(f'<em class="math-var">{html.escape(grp)}</em>')
+                    continue
+                if cmd == r"\dot":
+                    grp, i = _read_braced_group(expr, i)
+                    out.append(f'{render_latex_expr(grp)}\u0307')
+                    continue
+                if cmd == r"\ddot":
+                    grp, i = _read_braced_group(expr, i)
+                    out.append(f'{render_latex_expr(grp)}\u0308')
                     continue
                 if cmd in (r"\frac", r"\dfrac", r"\tfrac"):
                     num, i = _read_braced_group(expr, i)
