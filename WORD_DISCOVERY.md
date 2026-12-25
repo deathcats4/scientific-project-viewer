@@ -32,8 +32,8 @@ python scripts/scan_project.py --root "<论文目录>" --index-only --since-inde
 | 字段 | 如何解读 |
 | --- | --- |
 | `active`、`baseline` | 当前稿来源和默认对照路径。命令行指定优先，其次为有效的项目索引，最后为推测 |
-| `word_index.languages` | 每个入选 Word 组的文件、SHA-256、相同副本、时间来源、可追溯的相似稿和重合度 |
-| `word_index.alternatives`、`unreadable` | 未选中的其他候选组代表路径和数量，以及未能提取文字的文件。可能有纯图片、超限或损坏文件 |
+| `word_index.languages` | 每个入选 Word 组的文件、SHA-256、相同副本、时间来源、可追溯的相似稿、重合度，以及可选的排序依据说明（`order_uncertain`、`order_note`） |
+| `word_index.alternatives`、`unreadable` | 未选中的其他候选组代表路径和数量，以及未能提取文字的文件；可选的 `unreadable_details` 区分超 50 MiB 上限、正文 XML 超限/不可读、空白文档或 I/O 失败，并附建议动作 |
 | `changes.new_files` | 本次新出现且内容指纹在上次入选组中未见的路径 |
 | `changes.new_paths_with_known_content` | 路径新出现，内容先前已见。可能来自改名、移动或复制 |
 | `changes.changed_in_place` | 同一路径的文件字节发生变化。单凭指纹无法判定文字是否变化 |

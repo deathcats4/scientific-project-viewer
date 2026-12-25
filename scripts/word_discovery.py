@@ -131,7 +131,31 @@ class WordIndex:
         self.edges: dict[str, dict[str, float]] = defaultdict(dict)
         self.counts = Counter()
         self.unreadable: list[str] = []
+        self.unreadable_details: list[dict[str, Any]] = []
         self.selected: dict[str, dict[str, Any]] = {}
+
+    def add_unreadable(
+        self,
+        rel: str,
+        code: str = "corrupt_or_invalid_docx",
+        reason: str = "正文 XML 不可读或文件损坏",
+        next_step: str = "请用 Word 打开确认并重新另存为 .docx 后重扫",
+        size_bytes: int | None = None,
+        limit_bytes: int | None = None,
+    ) -> None:
+        if rel not in self.unreadable:
+            self.unreadable.append(rel)
+            detail: dict[str, Any] = {
+                "rel": rel,
+                "code": code,
+                "reason": reason,
+                "next_step": next_step,
+            }
+            if size_bytes is not None:
+                detail["size_bytes"] = size_bytes
+            if limit_bytes is not None:
+                detail["limit_bytes"] = limit_bytes
+            self.unreadable_details.append(detail)
 
     def add(self, e: FileEntry, text: str, score: float, pinned: bool) -> None:
         body = re.split(r"(?im)^(?:#+\s*)?(?:参考文献|references?)\s*[:：]?\s*$", text, 1)[0]
@@ -154,7 +178,13 @@ class WordIndex:
                 for block in iter(lambda: f.read(262144), b""):
                     digest.update(block)
         except OSError:
-            self.unreadable.append(e.rel_path)
+            self.add_unreadable(
+                e.rel_path,
+                code="io_error",
+                reason="文件无法读取（权限不足或被占用）",
+                next_step="请关闭占用该文件的程序或检查权限后重新扫描",
+                size_bytes=e.size,
+            )
             return
         # Name and version are hints. A long structured paper can have neither.
         quality = min(score, 85) + min(4, structure) * 12
@@ -266,7 +296,43 @@ class WordIndex:
                 matched_with=via, overlap=round(sim, 3) if via else None,
                 same_text_as_previous=(i + 1 < len(group) and d.body_hash == self.docs[group[i + 1]].body_hash),
             ))
-        self.selected[lang] = {"current": start, "source": origin, "versions": rows}
+        order_uncertain = False
+        order_note = "仅发现单份稿件"
+        if len(rows) >= 2:
+            top, prev_row = rows[0], rows[1]
+            top_doc, prev_doc = self.docs[top["rel"]], self.docs[prev_row["rel"]]
+            has_distinct_ver = (
+                top_doc.entry.version is not None
+                and prev_doc.entry.version is not None
+                and top_doc.entry.version != prev_doc.entry.version
+            )
+            if top["same_text_as_previous"]:
+                order_uncertain = True
+                order_note = (
+                    f"最新两份相似稿正文提取一致（依据：{top['date_source']} {top['date']}），"
+                    "仅按时间与路径排序；如判断不符请用 --manuscript / --baseline 指定"
+                )
+            elif top["date"] == prev_row["date"] and not has_distinct_ver:
+                order_uncertain = True
+                order_note = (
+                    f"相邻相似稿日期相同（{top['date']}，依据：{top['date_source']}），缺少明确版本号，"
+                    "当前按时间戳与路径推测先后；如判断不符请用 --manuscript / --baseline 指定"
+                )
+            elif (top["date_source"] == "文件时间" or prev_row["date_source"] == "文件时间") and not has_distinct_ver:
+                order_uncertain = True
+                order_note = (
+                    "相邻相似稿缺少文件名日期或独立 Word 修改时间，当前按文件系统时间推测先后；"
+                    "复制/下载可能改变文件时间，如判断不符请用 --manuscript / --baseline 指定"
+                )
+            else:
+                order_note = f"按{top['date_source']}（{top['date']}）及正文指纹关联排序"
+        self.selected[lang] = {
+            "current": start,
+            "source": origin,
+            "order_uncertain": order_uncertain,
+            "order_note": order_note,
+            "versions": rows,
+        }
         # Keep later alternatives accessible when the author pins a middle draft,
         # but prefer the nearest preceding file as the comparison baseline.
         pos = group.index(start)
@@ -275,7 +341,9 @@ class WordIndex:
     def summary(self) -> dict[str, Any]:
         chosen = {m["current"] for m in self.selected.values()}
         return {
-            "counts": dict(self.counts), "unreadable": self.unreadable,
+            "counts": dict(self.counts),
+            "unreadable": self.unreadable,
+            "unreadable_details": self.unreadable_details,
             "languages": self.selected,
             "alternatives": [{"rel": g[0], "count": len(g)} for g in self.groups
                              if not chosen.intersection(g) and any(self.docs[r].score >= 25 for r in g)],
