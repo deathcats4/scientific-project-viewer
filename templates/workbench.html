@@ -858,6 +858,9 @@
       font-size: 14.5px;
       color: var(--ink-2);
       flex-shrink: 0;
+      margin-left: auto;
+      padding-left: 12px;
+      white-space: nowrap;
     }
 
     .math-inline {
@@ -877,7 +880,7 @@
     .math-frac {
       display: inline-flex;
       flex-direction: column;
-      align-items: center;
+      align-items: stretch;
       vertical-align: middle;
       margin: 0 4px;
       font-size: 0.92em;
@@ -888,11 +891,13 @@
       padding: 0 5px 2px;
       border-bottom: 1px solid var(--ink);
       white-space: nowrap;
+      text-align: center;
     }
 
     .math-den {
       padding: 2px 5px 0;
       white-space: nowrap;
+      text-align: center;
     }
 
     .math-sqrt {
@@ -2394,7 +2399,7 @@
     }
 
     @media (max-width: 1480px) {
-      .outline-rail { width: 160px; }
+      .outline-rail { width: 204px; }
       .inspector-rail, .fig-detail-rail, .state-rail { width: 280px; }
       .reader-scroll { padding-right: 24px; padding-left: 24px; }
       .reader-bar { height: auto; min-height: 40px; padding: 8px 16px; }
@@ -2403,7 +2408,7 @@
     }
 
     @media (max-width: 1280px) {
-      .outline-rail { width: 128px; }
+      .outline-rail { width: 196px; }
       .reader-scroll { padding-right: 16px; padding-left: 16px; }
     }
 
@@ -2415,7 +2420,7 @@
     }
     .custom-diff-bar .pair-select { max-width: min(33%, 320px); }
     .outline-item { height: auto; min-height: 30px; }
-    .outline-title { white-space: normal; line-height: 1.45; overflow-wrap: anywhere; }
+    .outline-title { white-space: normal; line-height: 1.45; word-break: normal; overflow-wrap: break-word; }
     .para-add-btn { opacity: .58; }
     .compare-grid { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
     .word-note { color: var(--ink-2); line-height: 1.7; font-size: 13px; padding: 4px 0 12px; }
@@ -5109,7 +5114,10 @@
             '<img class="fig-stage-img" id="stage-zoom-trigger" src="' + esc(cur.full_src || cur.thumb_src) + '" alt="' + esc(cur.label) + '">';
         } else {
           var fmtInfo = cur.format_tag ? (" [" + cur.format_tag + "]") : "";
-          canvasEl.innerHTML = '<div class="empty-msg">' + esc(cur.name + fmtInfo + " (" + cur.size + ") · 非浏览器直显格式，请在本地专业软件查看原图") + "</div>";
+          var hint = cur.embedded
+            ? " · 内嵌图件超过单图/总预算上限，已登记保护且未计入缺失，请在 Word 原稿查看高清原图"
+            : " · 非浏览器直显格式，请在本地专业软件查看原图";
+          canvasEl.innerHTML = '<div class="empty-msg">' + esc(cur.name + fmtInfo + " (" + cur.size + ")" + hint) + "</div>";
         }
 
         // Right rail: figure evolution history + figure comment composer
@@ -5243,8 +5251,10 @@
 
         var rightParts = [];
         var index = DATA.word_index;
-        if (index && index.counts && index.counts.docx) {
-          var groups = Object.values(index.languages);
+        var hasWordLangs = !!(index && index.languages && Object.keys(index.languages).length > 0);
+        var hasActiveDocx = (DATA.active_files || []).some(function (f) { return /\.docx$/i.test(f.name || ""); });
+        if (hasWordLangs || hasActiveDocx) {
+          var groups = Object.values((index && index.languages) || {});
           var note = '<div class="insp-block"><div class="insp-head"><h3 class="insp-title">Word 识别依据</h3></div><div class="word-note">';
           groups.forEach(function (g) {
             var copies = g.versions.flatMap(function (v, i) {
@@ -5259,9 +5269,9 @@
           });
           note += "<p>编号按本次扫描的时间顺序排列。相邻稿可能是平行方案。重合度按较少的一组正文指纹计算，即使达到 100% 也可能有改动。只有整个文件一致才合并。</p>" +
                   "<p>以当前稿为目标可以批注。历史稿只读。排版、上下标和图片需回看 Word。若主稿或对照版本不符，可用 --manuscript 与 --baseline 显式指定。</p>";
-          if (index.alternatives.length) note += "<details><summary>未纳入的候选组 · " + index.alternatives.length +
+          if (index && index.alternatives && index.alternatives.length) note += "<details><summary>未纳入的候选组 · " + index.alternatives.length +
             "</summary>" + index.alternatives.map(function (g) { return esc(g.rel) + "（" + g.count + " 份）"; }).join("<br>") + "</details>";
-          if (index.unreadable && index.unreadable.length) {
+          if (index && index.unreadable && index.unreadable.length) {
             var uDetails = index.unreadable_details && index.unreadable_details.length
               ? index.unreadable_details.map(function (d) {
                   return esc(d.rel) + " — " + esc(d.reason) + (d.next_step ? "（建议：" + esc(d.next_step) + "）" : "");
@@ -5271,6 +5281,11 @@
               "</summary>" + uDetails.join("<br>") + "</details>";
           }
           rightParts.push(note + "</div></div>");
+        } else {
+          rightParts.push(
+            '<div class="insp-block"><div class="insp-head"><h3 class="insp-title">版本与基线说明</h3></div>' +
+            '<div class="word-note"><p>当前项目以文本稿件（Markdown / LaTeX）为主。若目录含 Git 历史，默认与未提交改动或上一处实质提交对比；若存在多版稿件文件，可切换上方基线对照。需要显式指定时，可使用 --manuscript 与 --baseline。</p></div></div>'
+          );
         }
         if (DATA.decisions.length) {
           rightParts.push('<div class="insp-block"><div class="insp-head"><h3 class="insp-title">待决事项</h3><span class="insp-sub">' + DATA.decisions.length + "</span></div>");

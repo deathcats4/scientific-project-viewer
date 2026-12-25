@@ -105,6 +105,7 @@ LATEX_SYMBOLS = {
     r"\succ": "≻",
     r"\oplus": "⊕",
     r"\otimes": "⊗",
+    r"\odot": "⊙",
     r"\mapsto": "↦",
     r"\vdots": "⋮",
     r"\ddots": "⋱",
@@ -164,6 +165,19 @@ LATEX_SYMBOLS = {
     r"\!": "",
     r"\left": "",
     r"\right": "",
+    r"\big": "",
+    r"\Big": "",
+    r"\bigg": "",
+    r"\Bigg": "",
+    r"\bigl": "",
+    r"\bigr": "",
+    r"\Bigl": "",
+    r"\Bigr": "",
+    r"\biggl": "",
+    r"\biggr": "",
+    r"\Biggl": "",
+    r"\Biggr": "",
+    r"\middle": "",
     r"\ldots": "…",
     r"\cdots": "⋯",
     r"\dots": "…",
@@ -223,9 +237,19 @@ DISPLAY_MATH_RE = re.compile(
     r"^\s*\$\$(.+?)\$\$\s*(?:[\(（]\s*([A-Za-z0-9.\-]+)\s*[\)）])?\s*$",
     re.DOTALL,
 )
+DISPLAY_TEX_ENV_RE = re.compile(
+    r"^\s*\\begin\{(equation\*?|align\*?|gather\*?|multline\*?|eqnarray\*?)\}(.*?)\\end\{\1\}\s*$",
+    re.DOTALL,
+)
 INLINE_MATH_RE = re.compile(r"(?<![\\$])\$(?!\$)((?:\\[^\r\n]|[^\\$\r\n])+?)\$(?!\$)")
 INLINE_SCRIPT_RE = re.compile(r"([_^])\{([^{}\r\n]+)\}")
 INLINE_SCIENTIFIC_RE = re.compile(f"{INLINE_MATH_RE.pattern}|{INLINE_SCRIPT_RE.pattern}")
+_SAFE_MD_LINK_RE = re.compile(
+    r"\[([^\[\]\n]+)\]\((https?://[^\s()<>]*(?:\([^\s()<>]*\)[^\s()<>]*)*)\)"
+)
+_SAFE_AUTOLINK_RE = re.compile(r"<(https?://[^\s<>]+)>")
+_PANDOC_SUB_RE = re.compile(r"(?<=[\w)*\]])(?<!~)~([^~\s]{1,24})~(?!~)")
+_PANDOC_SUP_RE = re.compile(r"(?<=[\w)*\]])\^([^\^\s]{1,24})\^")
 
 
 def _read_braced_group(s: str, pos: int) -> tuple[str, int]:
@@ -258,7 +282,7 @@ def _read_braced_group(s: str, pos: int) -> tuple[str, int]:
         if m:
             cmd = m.group(0)
             after_cmd = pos + len(cmd)
-            if cmd in (r"\text", r"\mathrm", r"\rm", r"\operatorname", r"\mathbf", r"\boldsymbol", r"\bm", r"\bar", r"\overline", r"\underline", r"\hat", r"\tilde", r"\vec", r"\sqrt", r"\mathcal", r"\mathbb", r"\mathfrak", r"\dot", r"\ddot"):
+            if cmd in (r"\text", r"\mathrm", r"\rm", r"\operatorname", r"\mathbf", r"\boldsymbol", r"\bm", r"\mathit", r"\bar", r"\overline", r"\underline", r"\hat", r"\tilde", r"\vec", r"\sqrt", r"\mathcal", r"\mathbb", r"\mathfrak", r"\dot", r"\ddot"):
                 arg, end_pos = _read_braced_group(s, after_cmd)
                 return f"{cmd}{{{arg}}}", end_pos
             return cmd, after_cmd
@@ -266,7 +290,7 @@ def _read_braced_group(s: str, pos: int) -> tuple[str, int]:
 
 
 _MATRIX_ENV_RE = re.compile(
-    r"\\begin\{(cases|matrix|pmatrix|bmatrix|Bmatrix|vmatrix|Vmatrix)\}(.*?)\\end\{\1\}",
+    r"\\begin\{(cases|matrix|pmatrix|bmatrix|Bmatrix|vmatrix|Vmatrix|aligned|gathered|split)\}(.*?)\\end\{\1\}",
     re.DOTALL,
 )
 _MATRIX_FENCES = {
@@ -277,6 +301,9 @@ _MATRIX_FENCES = {
     "Bmatrix": ("{", "}"),
     "vmatrix": ("|", "|"),
     "Vmatrix": ("‖", "‖"),
+    "aligned": ("", ""),
+    "gathered": ("", ""),
+    "split": ("", ""),
 }
 
 
@@ -288,12 +315,19 @@ def _render_matrix_or_cases(env: str, body: str, alphabet: dict[int, int] | None
     tr_html = []
     for row in rows:
         cells = [c.strip() for c in row.split("&")]
-        tds = "".join(
-            f'<td style="padding:1px 5px;border:0;text-align:{"left" if env == "cases" else "center"}">'
-            f"{render_latex_expr(c, alphabet=alphabet)}</td>"
-            for c in cells
-        )
-        tr_html.append(f"<tr>{tds}</tr>")
+        tds = []
+        for c_idx, c in enumerate(cells):
+            if env in ("aligned", "split"):
+                al = "right" if c_idx == 0 and len(cells) > 1 else "left"
+            elif env == "cases":
+                al = "left"
+            else:
+                al = "center"
+            tds.append(
+                f'<td style="padding:1px 5px;border:0;text-align:{al}">'
+                f"{render_latex_expr(c, alphabet=alphabet)}</td>"
+            )
+        tr_html.append(f"<tr>{''.join(tds)}</tr>")
     tbl = f'<table class="math-grid" style="display:inline-table;vertical-align:middle;border-collapse:collapse;margin:0 2px">{"".join(tr_html)}</table>'
     left_el = f'<span class="math-fence" style="font-size:1.35em;vertical-align:middle">{html.escape(l_fence)}</span>' if l_fence else ""
     right_el = f'<span class="math-fence" style="font-size:1.35em;vertical-align:middle">{html.escape(r_fence)}</span>' if r_fence else ""
@@ -353,6 +387,15 @@ def render_latex_expr(expr: str, *, alphabet: dict[int, int] | None = None) -> s
                 if cmd in (r"\mathbf", r"\boldsymbol", r"\bm"):
                     grp, i = _read_braced_group(expr, i)
                     out.append(f'<strong class="math-rm">{render_latex_expr(grp, alphabet=alphabet)}</strong>')
+                    continue
+                if cmd == r"\mathit":
+                    grp, i = _read_braced_group(expr, i)
+                    out.append(f'<em class="math-var">{render_latex_expr(grp, alphabet=alphabet)}</em>')
+                    continue
+                if cmd == r"\textcolor":
+                    _color, i = _read_braced_group(expr, i)
+                    grp, i = _read_braced_group(expr, i)
+                    out.append(render_latex_expr(grp, alphabet=alphabet))
                     continue
                 if cmd in (r"\bar", r"\overline"):
                     grp, i = _read_braced_group(expr, i)
@@ -506,21 +549,35 @@ def _split_table_row(line: str) -> list[str]:
 
 
 def render_inline_scientific(raw_text: str) -> str:
-    """Render inline Markdown + inline $...$ LaTeX + chemical/unit scripts to publication HTML."""
-    # Preserve formula and script content while applying Markdown to prose.
+    """Render inline Markdown + inline $...$ LaTeX + safe links + conservative scripts to publication HTML."""
     scientific_slots: list[str] = []
 
-    def stash_scientific(m: re.Match[str]) -> str:
-        if m[1] is not None:
-            rendered = f'<span class="math-inline">{render_latex_expr(m[1])}</span>'
-        else:
-            tag = "sup" if m[2] == "^" else "sub"
-            rendered = f"<{tag}>{html.escape(m[3])}</{tag}>"
+    def _push_slot(rendered: str) -> str:
         idx = len(scientific_slots)
         scientific_slots.append(rendered)
         return f"\x00MATH{idx}\x00"
 
+    def stash_scientific(m: re.Match[str]) -> str:
+        if m[1] is not None:
+            return _push_slot(f'<span class="math-inline">{render_latex_expr(m[1])}</span>')
+        tag = "sup" if m[2] == "^" else "sub"
+        return _push_slot(f"<{tag}>{html.escape(m[3])}</{tag}>")
+
     prose = INLINE_SCIENTIFIC_RE.sub(stash_scientific, raw_text)
+    prose = _SAFE_MD_LINK_RE.sub(
+        lambda m: _push_slot(
+            f'<a href="{html.escape(m.group(2), quote=True)}" target="_blank" rel="noopener noreferrer">'
+            f"{html.escape(m.group(1))}</a>"
+        ),
+        prose,
+    )
+    prose = _SAFE_AUTOLINK_RE.sub(
+        lambda m: _push_slot(
+            f'<a href="{html.escape(m.group(1), quote=True)}" target="_blank" rel="noopener noreferrer">'
+            f"{html.escape(m.group(1))}</a>"
+        ),
+        prose,
+    )
     prose = re.sub(r"^>\s+", "", prose)
     prose = re.sub(r"\\([*_`\[\]])", r"\1", prose)
     prose = re.sub(r"\\\s*$", "", prose, flags=re.MULTILINE)
@@ -540,10 +597,18 @@ def render_inline_scientific(raw_text: str) -> str:
     out = re.sub(r"\*\*([^*\n]+)\*\*", r"<strong>\1</strong>", out)
     out = re.sub(r"(?<!\*)\*([^*\s\n][^*\n]*?[^*\s\n])\*(?!\*)", r"<em>\1</em>", out)
     out = re.sub(r"`([^`\n]+)`", r"<code>\1</code>", out)
+    parts = re.split(r"(<[^>]+>)", out)
+    for idx in range(0, len(parts), 2):
+        seg = parts[idx]
+        if seg:
+            seg = _PANDOC_SUB_RE.sub(r"<sub>\1</sub>", seg)
+            seg = _PANDOC_SUP_RE.sub(r"<sup>\1</sup>", seg)
+            parts[idx] = seg
+    out = "".join(parts)
     out = apply_chemical_styling(out)
     out = out.replace("\x00BR\x00", "<br>")
 
-    # 3. Restore rendered formulas and scripts.
+    # 3. Restore rendered formulas, links, and scripts.
     for idx, m_html in enumerate(scientific_slots):
         out = out.replace(f"\x00MATH{idx}\x00", m_html)
     return out
@@ -604,11 +669,29 @@ def render_rich_block(para: str) -> tuple[str, str]:
     """
     stripped = para.strip()
 
-    # 1. Display LaTeX math block: $$...$$ (1)
+    # 1. Display LaTeX math block: $$...$$ (1) or raw \begin{equation|align|gather|multline}
     m_math = DISPLAY_MATH_RE.match(stripped)
     if m_math:
         expr_html = render_latex_expr(m_math.group(1))
         num = m_math.group(2)
+        num_html = f'<span class="math-eqno">({html.escape(num)})</span>' if num else ""
+        return (
+            "math",
+            f'<div class="math-block"><div class="math-expr">{expr_html}</div>{num_html}</div>',
+        )
+    m_tex_env = DISPLAY_TEX_ENV_RE.match(stripped)
+    if m_tex_env:
+        env = m_tex_env.group(1).rstrip("*")
+        body = m_tex_env.group(2).strip()
+        m_tag = re.search(r"\\tag\*?\{([^{}]+)\}", body)
+        num = m_tag.group(1).strip() if m_tag else ""
+        body = re.sub(r"\\label\{[^{}]*\}", "", body)
+        body = re.sub(r"\\(?:nonumber|notag)\b", "", body)
+        body = re.sub(r"\\tag\*?\{[^{}]*\}", "", body).strip()
+        if env in ("align", "gather", "multline", "eqnarray") and ("\\\\" in body or "&" in body):
+            inner = "gathered" if env in ("gather", "multline") else "aligned"
+            body = f"\\begin{{{inner}}}\n{body}\n\\end{{{inner}}}"
+        expr_html = render_latex_expr(body)
         num_html = f'<span class="math-eqno">({html.escape(num)})</span>' if num else ""
         return (
             "math",
