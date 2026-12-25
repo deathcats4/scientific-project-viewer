@@ -2667,14 +2667,82 @@ def compute_document_sections(old_text: str | None, new_text: str) -> list[DiffS
         elif tag == "replace":
             old_slice = old_secs[i1:i2]
             new_slice = new_secs[j1:j2]
-            common = min(len(old_slice), len(new_slice))
-            for k in range(common):
-                oh, op, _ = old_slice[k]
-                nh, np, nlvl = new_slice[k]
+
+            def _sec_match_score(oi: int, nj: int) -> float:
+                oh, op, olvl = old_slice[oi]
+                nh, np, nlvl = new_slice[nj]
+                ch_o, ch_n = comparable_heading(oh), comparable_heading(nh)
+                # 1. Paper title rewrite at document start (both H1, no body or short title block)
+                if i1 + oi == 0 and j1 + nj == 0 and olvl == 1 and nlvl == 1 and (not op and not np):
+                    return 0.75
+                # 2. Same numeric section prefix (e.g. "4.1 Old" vs "4.1 New")
+                m_o = re.match(r"^(\d+(?:\.\d+)*)\s+", ch_o)
+                m_n = re.match(r"^(\d+(?:\.\d+)*)\s+", ch_n)
+                head_ratio = difflib.SequenceMatcher(None, ch_o, ch_n, autojunk=False).ratio()
+                if m_o and m_n and m_o.group(1) == m_n.group(1):
+                    return max(0.75, head_ratio)
+                # 3. Body content overlap via 4-gram shingles (avoids false matches from common single CJK characters)
+                o_body = re.sub(r"\s+", "", " ".join(op)[:4000]).casefold()
+                n_body = re.sub(r"\s+", "", " ".join(np)[:4000]).casefold()
+                body_overlap = 0.0
+                if len(o_body) >= 16 and len(n_body) >= 16:
+                    o_grams = {o_body[idx:idx + 4] for idx in range(len(o_body) - 3)}
+                    n_grams = {n_body[idx:idx + 4] for idx in range(len(n_body) - 3)}
+                    common_grams = len(o_grams & n_grams)
+                    dice = (2.0 * common_grams) / max(1, len(o_grams) + len(n_grams))
+                    min_cov = common_grams / max(1, min(len(o_grams), len(n_grams)))
+                    len_ratio = max(len(o_grams), len(n_grams)) / max(1, min(len(o_grams), len(n_grams)))
+                    if common_grams >= 10 and (dice >= 0.28 or (min_cov >= 0.45 and len_ratio <= 3.5)):
+                        body_overlap = max(dice, min_cov * 0.8)
+                if head_ratio >= 0.50:
+                    return max(head_ratio, body_overlap)
+                if body_overlap >= 0.28:
+                    return body_overlap
+                return 0.0
+
+            m_len, n_len = len(old_slice), len(new_slice)
+            pairs: list[tuple[int, int]] = []
+            if m_len * n_len <= 2500:
+                scores = [[_sec_match_score(a, b) for b in range(n_len)] for a in range(m_len)]
+                dp = [[0.0] * (n_len + 1) for _ in range(m_len + 1)]
+                for a in range(m_len - 1, -1, -1):
+                    for b in range(n_len - 1, -1, -1):
+                        best = dp[a + 1][b]
+                        if dp[a][b + 1] > best:
+                            best = dp[a][b + 1]
+                        if scores[a][b] > 0.0:
+                            cand = scores[a][b] + dp[a + 1][b + 1]
+                            if cand > best:
+                                best = cand
+                        dp[a][b] = best
+                a = b = 0
+                while a < m_len and b < n_len:
+                    if scores[a][b] > 0.0 and abs(dp[a][b] - (scores[a][b] + dp[a + 1][b + 1])) < 1e-9:
+                        pairs.append((a, b))
+                        a += 1
+                        b += 1
+                    elif dp[a + 1][b] >= dp[a][b + 1]:
+                        a += 1
+                    else:
+                        b += 1
+            else:
+                for k in range(min(m_len, n_len)):
+                    if _sec_match_score(k, k) > 0.0:
+                        pairs.append((k, k))
+
+            prev_o = prev_n = 0
+            for po, pn in pairs:
+                for oh, op, olvl in old_slice[prev_o:po]:
+                    append_sec(oh, diff_paragraph_list_full(op, []), level=olvl)
+                for nh, np, nlvl in new_slice[prev_n:pn]:
+                    append_sec(nh, diff_paragraph_list_full([], np), level=nlvl)
+                oh, op, _ = old_slice[po]
+                nh, np, nlvl = new_slice[pn]
                 append_sec(nh, diff_paragraph_list_full(op, np), prev_heading=oh, level=nlvl)
-            for oh, op, olvl in old_slice[common:]:
+                prev_o, prev_n = po + 1, pn + 1
+            for oh, op, olvl in old_slice[prev_o:]:
                 append_sec(oh, diff_paragraph_list_full(op, []), level=olvl)
-            for nh, np, nlvl in new_slice[common:]:
+            for nh, np, nlvl in new_slice[prev_n:]:
                 append_sec(nh, diff_paragraph_list_full([], np), level=nlvl)
 
     return sections

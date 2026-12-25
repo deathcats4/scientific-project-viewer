@@ -2378,6 +2378,46 @@ console.log('NODE_JS_LOGIC_OK');
             self.assertEqual([e.rel_path for e in model["active_list"]], ["short_demo.docx"])
             self.assertTrue(any(fs["code"] == "short_word_fallback" for fs in model["diagnostics"]["file_status"]))
 
+    def test_section_replace_avoids_false_rename_and_keeps_genuine_renames(self) -> None:
+        """Unrelated replaced sections split into delete + insert instead of false rename; genuine renames with similar heading or prose still pair."""
+        old_md = (
+            "# Original Study Title\n\n"
+            "## 表格样本\n\n"
+            "这里展示三线表、跨行跨列表格与列宽控制示例。\n\n"
+            "## 定理环境\n\n"
+            "证明引理一与推论二在闭区间上成立。\n\n"
+            "## 研究背景及意义\n\n"
+            "多孔介质渗透率演化受孔隙喉道尺寸分布控制，本节讨论其微观机理与工程背景。\n\n"
+            "## Experimental Setup\n\n"
+            "Core plugs were saturated with synthetic brine at 12 MPa confining pressure and imaged at 2 um resolution.\n"
+        )
+        new_md = (
+            "# Completely Rewritten Paper Name\n\n"
+            "## 摘要的写法\n\n"
+            "摘要应简明交代研究目的、方法、主要结果与结论。\n\n"
+            "## 研究背景及意义（修订版）\n\n"
+            "多孔介质渗透率演化受孔隙喉道尺寸分布控制，本节讨论其微观机理与工程背景。\n\n"
+            "## Materials and Methods\n\n"
+            "Core plugs were saturated with synthetic brine at 15 MPa confining pressure and imaged at 2 um resolution.\n"
+        )
+        secs = sp.compute_document_sections(old_md, new_md)
+        by_head = {s.heading: s for s in secs}
+        # Title at document start pairs cleanly
+        self.assertEqual(by_head["Completely Rewritten Paper Name"].prev_heading, "Original Study Title")
+        # Unrelated sections must NOT falsely pair as renamed
+        self.assertIsNone(by_head["摘要的写法"].prev_heading)
+        self.assertIn("表格样本", by_head)
+        self.assertTrue(all(p.kind == "delete" for p in by_head["表格样本"].paragraphs))
+        self.assertIn("定理环境", by_head)
+        self.assertTrue(all(p.kind == "delete" for p in by_head["定理环境"].paragraphs))
+        self.assertTrue(all(p.kind == "insert" for p in by_head["摘要的写法"].paragraphs))
+        # Similar heading & identical body pairs with zero body churn
+        self.assertEqual(by_head["研究背景及意义（修订版）"].prev_heading, "研究背景及意义")
+        self.assertEqual(by_head["研究背景及意义（修订版）"].added_units, 0)
+        self.assertEqual(by_head["研究背景及意义（修订版）"].deleted_units, 0)
+        # Renamed heading with overlapping prose pairs cleanly
+        self.assertEqual(by_head["Materials and Methods"].prev_heading, "Experimental Setup")
+
 
 if __name__ == "__main__":
     unittest.main()
