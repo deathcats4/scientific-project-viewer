@@ -46,6 +46,11 @@ def _safe_read(path: Path, root: Path | None = None) -> str | None:
         raw = path.read_bytes()
     except OSError:
         return None
+    if raw.startswith((b"\xff\xfe", b"\xfe\xff")) and not raw.startswith((b"\xff\xfe\x00\x00", b"\x00\x00\xfe\xff")):
+        try:
+            return raw.decode("utf-16")
+        except UnicodeDecodeError:
+            return None
     if b"\x00" in raw[:4096]:
         return None
     for enc in ("utf-8", "utf-8-sig", "gb18030", "latin-1"):

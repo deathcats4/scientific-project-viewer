@@ -434,6 +434,11 @@ def safe_read_text(path: Path, max_bytes: int = MAX_TEXT_READ_BYTES) -> str | No
         raw = path.read_bytes()
     except OSError:
         return None
+    if raw.startswith((b"\xff\xfe", b"\xfe\xff")) and not raw.startswith((b"\xff\xfe\x00\x00", b"\x00\x00\xfe\xff")):
+        try:
+            return raw.decode("utf-16")
+        except UnicodeDecodeError:
+            return None
     if b"\x00" in raw[:4096]:
         return None
     for enc in ("utf-8", "utf-8-sig", "gb18030", "latin-1"):
@@ -1475,14 +1480,62 @@ def _convert_tex_tabular_to_md(tabular_body: str) -> str:
     return "\n".join(lines)
 
 
+def _clean_tex_longtable_body(inner: str) -> tuple[str, str]:
+    """Extract caption and clean repeated header/footer markers from a `longtable` inner body."""
+    cap_clean = ""
+    m_cap = re.search(r"\\caption\b", inner)
+    if m_cap:
+        cap_pos = _skip_tex_opt_arg(inner, m_cap.end())
+        g_cap = _read_tex_braced(inner, cap_pos)
+        if g_cap:
+            cap_clean = re.sub(r"\s+", " ", _clean_tex_inline_macros(g_cap[0])).strip()
+            end_cap = g_cap[1]
+            # Strip trailing \label{...} and optional \\ row break right after caption
+            while True:
+                ws_m = re.match(r"[^\S\r\n]*", inner[end_cap:])
+                cur = end_cap + (len(ws_m.group(0)) if ws_m else 0)
+                if inner.startswith(r"\label", cur):
+                    lbl_g = _read_tex_braced(inner, cur + 6)
+                    if lbl_g:
+                        end_cap = lbl_g[1]
+                        continue
+                break
+            tail_m = re.match(r"[^\S\r\n]*(?:\\\\(?:\[[^\]]*\])?)?[^\S\r\n]*\n?", inner[end_cap:])
+            if tail_m:
+                end_cap += len(tail_m.group(0))
+            inner = inner[:m_cap.start()] + inner[end_cap:]
+    # Drop duplicate headers and repeated/last-page footers cleanly.
+    # In LaTeX longtable, \endfirsthead / \endhead / \endfoot / \endlastfoot delimit
+    # repeated sections before the main table body.
+    m_fh = re.search(r"\\endfirsthead\b", inner)
+    m_hd = re.search(r"\\endhead\b", inner)
+    m_ft = re.search(r"\\endfoot\b", inner)
+    m_lf = re.search(r"\\endlastfoot\b", inner)
+    markers = [m for m in (m_fh, m_hd, m_ft, m_lf) if m is not None]
+    if markers:
+        body_start = max(m.end() for m in markers)
+        if m_fh is not None:
+            head_end = m_fh.start()
+        elif m_hd is not None:
+            head_end = m_hd.start()
+        else:
+            head_end = None
+        if head_end is not None and head_end < body_start:
+            inner = inner[:head_end] + inner[body_start:]
+        else:
+            inner = inner[body_start:]
+    inner = re.sub(r"\\label\{[^{}]*\}", "", inner)
+    return cap_clean, _convert_tex_tabular_to_md(inner)
+
+
 def _extract_tabular_block(body: str) -> str | None:
-    """Find the first `\\begin{tabular[*]}` ... `\\end{tabular[*]}` inside `body`, skipping its spec args."""
-    m = re.search(r"\\begin\{(tabular\*?)\}", body)
+    """Find the first `\\begin{tabular[*]|tabularx|longtable}` ... `\\end{...}` inside `body`, skipping spec args."""
+    m = re.search(r"\\begin\{(tabular\*?|tabularx|longtable)\}", body)
     if not m:
         return None
     env = m.group(1)
     pos = m.end()
-    if env == "tabular*":
+    if env in ("tabular*", "tabularx"):
         g_w = _read_tex_braced(body, pos)
         if g_w:
             pos = g_w[1]
@@ -1494,6 +1547,9 @@ def _extract_tabular_block(body: str) -> str | None:
     if not end_m:
         return None
     inner = body[pos:pos + end_m.start()]
+    if env == "longtable":
+        _, md = _clean_tex_longtable_body(inner)
+        return md
     return _convert_tex_tabular_to_md(inner)
 
 
@@ -1552,16 +1608,16 @@ def _clean_tex_tables(text: str) -> str:
 
     text = table_re.sub(_repl_table, text)
 
-    # Also convert any standalone tabular outside \begin{table}
+    # Also convert any standalone tabular / tabularx / longtable outside \begin{table}
     search_pos = 0
     while True:
-        m = re.search(r"\\begin\{(tabular\*?)\}", text[search_pos:])
+        m = re.search(r"\\begin\{(tabular\*?|tabularx|longtable)\}", text[search_pos:])
         if not m:
             break
         start_abs = search_pos + m.start()
         env = m.group(1)
         pos = search_pos + m.end()
-        if env == "tabular*":
+        if env in ("tabular*", "tabularx"):
             g_w = _read_tex_braced(text, pos)
             if g_w:
                 pos = g_w[1]
@@ -1575,11 +1631,25 @@ def _clean_tex_tables(text: str) -> str:
             continue
         end_abs = pos + end_m.end()
         inner = text[pos:pos + end_m.start()]
-        md_tbl = _convert_tex_tabular_to_md(inner)
-        if not md_tbl:
-            search_pos = end_abs
-            continue
-        repl = f"\n\n{md_tbl}\n\n"
+        if env == "longtable":
+            cap_clean, md_tbl = _clean_tex_longtable_body(inner)
+            if cap_clean or md_tbl:
+                tbl_idx += 1
+            parts_lt: list[str] = []
+            if cap_clean:
+                parts_lt.append(f"Table {tbl_idx}. {cap_clean}")
+            if md_tbl:
+                parts_lt.append(md_tbl)
+            if not parts_lt:
+                search_pos = end_abs
+                continue
+            repl = "\n\n" + "\n\n".join(parts_lt) + "\n\n"
+        else:
+            md_tbl = _convert_tex_tabular_to_md(inner)
+            if not md_tbl:
+                search_pos = end_abs
+                continue
+            repl = f"\n\n{md_tbl}\n\n"
         text = text[:start_abs] + repl + text[end_abs:]
         search_pos = start_abs + len(repl)
     return text
@@ -1705,9 +1775,76 @@ def discover_tex_figures(root: Path, tex_entry: FileEntry, raw_tex: str) -> list
     return discovered
 
 
+_TEX_CODE_BEGIN_RE = re.compile(r"\\begin\{(verbatim\*?|lstlisting|minted)\}")
+
+
+def _is_tex_commented_out(text: str, pos: int) -> bool:
+    """Return True if an unescaped `%` appears earlier on the same line as `pos`."""
+    line_start = text.rfind("\n", 0, pos) + 1
+    i = line_start
+    while i < pos:
+        if text[i] == "\\" and i + 1 < pos:
+            i += 2
+            continue
+        if text[i] == "%":
+            return True
+        i += 1
+    return False
+
+
+def _stash_tex_code_blocks(raw_tex: str) -> tuple[str, list[str]]:
+    """Convert verbatim/lstlisting/minted blocks to fenced Markdown placeholders before comment stripping."""
+    slots: list[str] = []
+    out: list[str] = []
+    pos = 0
+    while True:
+        m = _TEX_CODE_BEGIN_RE.search(raw_tex, pos)
+        if not m:
+            out.append(raw_tex[pos:])
+            break
+        if _is_tex_commented_out(raw_tex, m.start()):
+            out.append(raw_tex[pos:m.end()])
+            pos = m.end()
+            continue
+        env = m.group(1)
+        body_start = m.end()
+        lang = ""
+        if env in ("lstlisting", "minted"):
+            opt_end = _skip_tex_opt_arg(raw_tex, body_start)
+            if opt_end > body_start:
+                opt_txt = raw_tex[body_start:opt_end]
+                m_lang = re.search(r"\blanguage\s*=\s*([A-Za-z0-9_+#-]+)", opt_txt, re.IGNORECASE)
+                if m_lang:
+                    lang = m_lang.group(1).lower()
+                body_start = opt_end
+            if env == "minted":
+                g_lang = _read_tex_braced(raw_tex, body_start)
+                if g_lang:
+                    lang = re.sub(r"[^A-Za-z0-9_+#-]", "", g_lang[0].strip()).lower()
+                    body_start = g_lang[1]
+        end_tag = f"\\end{{{env}}}"
+        end_pos = raw_tex.find(end_tag, body_start)
+        if end_pos == -1:
+            out.append(raw_tex[pos:m.end()])
+            pos = m.end()
+            continue
+        code = raw_tex[body_start:end_pos].strip("\r\n")
+        fence_len = 3
+        while "`" * fence_len in code:
+            fence_len += 1
+        fence = "`" * fence_len
+        idx = len(slots)
+        slots.append(f"{fence}{lang}\n{code}\n{fence}" if code else f"{fence}{lang}\n{fence}")
+        out.append(raw_tex[pos:m.start()])
+        out.append(f"\n\n\x00TEXCODE{idx}\x00\n\n")
+        pos = end_pos + len(end_tag)
+    return "".join(out), slots
+
+
 def clean_tex_source(raw_tex: str) -> str:
     """Clean raw (optionally \\input-expanded) LaTeX into structured Markdown-like text for reading and diffing."""
-    text = strip_tex_comments(raw_tex)
+    text, code_slots = _stash_tex_code_blocks(raw_tex)
+    text = strip_tex_comments(text)
     title_line = ""
     if r"\begin{document}" in text:
         preamble, _, body = text.partition(r"\begin{document}")
@@ -1733,6 +1870,8 @@ def clean_tex_source(raw_tex: str) -> str:
     text = _clean_tex_tables(text)
     text = _clean_tex_figures(text)
     text = _clean_tex_inline_macros(text)
+    for idx, block in enumerate(code_slots):
+        text = text.replace(f"\x00TEXCODE{idx}\x00", block)
     # Collapse excessive blank lines
     text = re.sub(r"\n{3,}", "\n\n", text).strip()
     return title_line + text
@@ -1751,6 +1890,7 @@ def read_manuscript_text_with_reason(
         txt = safe_read_text(path)
     if txt is not None:
         return txt, None
+    limit_mib = MAX_TEXT_READ_BYTES // (1024 * 1024)
     try:
         st = path.stat()
     except OSError:
@@ -1759,23 +1899,23 @@ def read_manuscript_text_with_reason(
             "reason": "原稿文件不存在或无法读取",
             "next_step": "请检查路径是否移动或删除，必要时通过 --manuscript / --baseline 重新指定",
             "size_bytes": None,
-            "limit_bytes": MAX_READ_BYTES,
+            "limit_bytes": MAX_TEXT_READ_BYTES,
         }
-    if st.st_size > MAX_READ_BYTES:
+    if st.st_size > MAX_TEXT_READ_BYTES:
         mb = st.st_size / (1024 * 1024)
         return None, {
             "code": "size_limit_exceeded",
-            "reason": f"文本文件体积 {mb:.1f} MiB 超过 4 MiB 读取上限",
+            "reason": f"文本文件体积 {mb:.1f} MiB 超过 {limit_mib} MiB 读取上限",
             "next_step": "请精简或拆分过大的文本稿件后重新扫描",
             "size_bytes": st.st_size,
-            "limit_bytes": MAX_READ_BYTES,
+            "limit_bytes": MAX_TEXT_READ_BYTES,
         }
     return None, {
         "code": "io_error",
         "reason": "无法读取原稿正文（可能编码异常或被占用）",
-        "next_step": "请确认文件为可读 UTF-8/GBK 文本并检查读取权限后重扫",
+        "next_step": "请确认文件为可读 UTF-8/UTF-16/GBK 文本并检查读取权限后重扫",
         "size_bytes": st.st_size,
-        "limit_bytes": MAX_READ_BYTES,
+        "limit_bytes": MAX_TEXT_READ_BYTES,
     }
 
 
@@ -2708,10 +2848,44 @@ def embedded_word_figures(entry: FileEntry) -> list[FigureItem]:
             body = doc_root.find("w:body", ns)
             if body is None:
                 return []
-            for image, caption in zip(body, list(body)[1:]):
+            w_p = f"{{{ns['w']}}}p"
+            w_tr = f"{{{ns['w']}}}tr"
+            w_tc = f"{{{ns['w']}}}tc"
+            w_tbl = f"{{{ns['w']}}}tbl"
+            w_grid_span = f"w:tcPr/w:gridSpan"
+            candidate_pairs: list[tuple[ET.Element, ET.Element]] = list(zip(body, list(body)[1:]))
+            for tbl in body.iter(w_tbl):
+                direct_rows = [r for r in tbl if r.tag == w_tr]
+                # Case A: image paragraph followed by caption paragraph inside the same table cell
+                for tr in direct_rows:
+                    for tc in tr:
+                        if tc.tag != w_tc:
+                            continue
+                        cell_paras = [c for c in tc if c.tag == w_p]
+                        candidate_pairs.extend(zip(cell_paras, cell_paras[1:]))
+                # Case B: row-paired layout table (row i = images, row i+1 = captions in matching columns)
+                for r_img, r_cap in zip(direct_rows, direct_rows[1:]):
+                    img_cells = [tc for tc in r_img if tc.tag == w_tc]
+                    cap_cells = [tc for tc in r_cap if tc.tag == w_tc]
+                    if len(img_cells) != len(cap_cells):
+                        continue
+                    for tc_img, tc_cap in zip(img_cells, cap_cells):
+                        if tc_img.find(w_grid_span, ns) is not None or tc_cap.find(w_grid_span, ns) is not None:
+                            continue
+                        if len(tc_img.findall(".//a:blip", ns)) != 1 or tc_cap.findall(".//a:blip", ns):
+                            continue
+                        cap_paras = [c for c in tc_cap if c.tag == w_p and _extract_docx_para_text(c, ns).strip()]
+                        if len(cap_paras) == 1:
+                            candidate_pairs.append((tc_img, cap_paras[0]))
+            seen_pairs: set[tuple[int, int]] = set()
+            for image, caption in candidate_pairs:
                 pics = image.findall(".//a:blip", ns)
-                if len(pics) != 1 or caption.tag != f"{{{ns['w']}}}p":
+                if len(pics) != 1 or caption.tag != w_p:
                     continue
+                pair_key = (id(pics[0]), id(caption))
+                if pair_key in seen_pairs:
+                    continue
+                seen_pairs.add(pair_key)
                 title = _extract_docx_para_text(caption, ns)
                 m = FIGURE_CAPTION_RE.match(title)
                 if not m or _score_figure_caption(title, m) == 0:

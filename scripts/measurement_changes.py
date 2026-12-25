@@ -16,12 +16,19 @@ _NUMBER = rf"{_SIGN}{_DECIMAL}(?:[eE]{_SIGN}[0-9]+)?"
 _VALUE = rf"{_NUMBER}(?:{_SPACE}(?:±|\+/-){_SPACE}{_NUMBER})?"
 _UNIT = (
     rf"(?:(?:wt|vol|mol|at)\.?{_SPACE}\\?%|\\?%|‰|ppm|ppb|ppt|"
+    rf"(?:mL|μL|µL|L){_SPACE}/{_SPACE}(?:min|s|h)|"
+    rf"(?:km|cm|mm|m){_SPACE}/{_SPACE}(?:s|min|h)|"
+    rf"(?:kg|mg|g){_SPACE}/{_SPACE}(?:cm|m)(?:³|3)|"
+    rf"(?:mol|mmol|μmol|µmol){_SPACE}/{_SPACE}(?:mL|L)|"
+    rf"(?:kW|W){_SPACE}/{_SPACE}m(?:²|2)|"
+    rf"(?:kJ|J){_SPACE}/{_SPACE}(?:kg|g)|"
+    rf"(?:MPa|kPa){_SPACE}/{_SPACE}m|"
     rf"(?:μg|µg|mg|kg|g){_SPACE}/{_SPACE}(?:kg|g|mL|L|t)|"
-    rf"°{_SPACE}[CF]|℃|℉|K|MPa|GPa|kPa|Pa|Ma|Ga|ka|"
-    r"μm|µm|nm|mm|cm|km|m|μg|µg|mg|kg|g|mL|L|"
+    rf"°{_SPACE}[CF]|℃|℉|K|MPa|GPa|kPa|Pa|Ma|Ga|ka|mD|μD|µD|nD|"
+    r"μm|µm|nm|mm|cm|km|m|μg|µg|mg|kg|g|mL|L|h|"
     r"纳米|微米|毫米|厘米|米|千米|摄氏度)"
 )
-_START = r"(?<![a-zA-Z0-9_./+−-])(?<![0-9],)"
+_START = r"(?<![a-zA-Z0-9_./+−^\-])(?<![0-9],)"
 _END = r"(?![a-zA-Z0-9_µμ/⁰¹²³⁴⁵⁶⁷⁸⁹^]|[-−][0-9])"
 _MEASUREMENT = re.compile(rf"{_START}{_VALUE}{_SPACE}{_UNIT}{_END}")
 _FIRST_ENDPOINT = rf"{_NUMBER}{_SPACE}(?:{_UNIT}{_END}{_SPACE})?"
@@ -80,8 +87,11 @@ def _measurements(text: str) -> list[_Measurement]:
         return []
     measurements = []
     for index, match in enumerate(matches):
-        previous_end = matches[index - 1].end() if index else 0
-        next_start = matches[index + 1].start() if index + 1 < len(matches) else len(text)
+        m_start, m_end = match.start(), match.end()
+        left_bounds = [m.end() for m in matches[:index]] + [end for _, end in compounds if end <= m_start]
+        right_bounds = [m.start() for m in matches[index + 1:]] + [start for start, _ in compounds if start >= m_end]
+        previous_end = max(left_bounds) if left_bounds else 0
+        next_start = min(right_bounds) if right_bounds else len(text)
         left_sentence = _SENTENCE_BREAK.split(searchable[previous_end:match.start()])[-1]
         right_sentence = _SENTENCE_BREAK.split(searchable[match.end():next_start])[0]
         left = _COMMA.split(left_sentence)[-1]
