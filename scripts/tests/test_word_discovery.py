@@ -174,6 +174,59 @@ class WordDiscoveryTests(unittest.TestCase):
         self.assertNotIn("<del", p.clean_html)
         self.assertNotIn("<del", sp.diff_paragraph_pair(table, table + "\n| C | 7 |")[0].html_content)
 
+    def test_workbench_embeds_one_copy_of_each_word_figure(self):
+        model = sp.analyze_project(self.root)
+        source = model["figures"][0].full_src
+        self.assertTrue(source.startswith("data:image/png;base64,"))
+        self.assertEqual(model["figures"][0].thumb_src, source)
+
+        for mode in ({}, {"share_mode": True}, {"live_asset_mode": True}):
+            with self.subTest(mode=mode):
+                figure = sp.build_workbench_payload(model, **mode)["figures"][0]
+                self.assertTrue(figure["previewable"])
+                self.assertEqual(figure["full_src"], source)
+                self.assertEqual(figure["thumb_src"], "")
+
+        self.assertEqual(sp.render_html_document(model).count(source), 1)
+
+    def test_workbench_dedup_versions_and_keeps_distinct_thumbnails(self):
+        model = sp.analyze_project(self.root)
+        fig = model["figures"][0]
+        same_uri = fig.full_src
+        small_uri = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAgGBgc="
+        big_uri = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAYAAABytg0kAAAADklEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII="
+        fig.versions = [
+            sp.FigureVersion(
+                id="v1", label="v1", date="2026-12-01", size="1 KB",
+                rel_path="figs/_history/Fig1/v1.png", abs_path=None,
+                thumb_src=same_uri, full_src=same_uri,
+            ),
+            sp.FigureVersion(
+                id="v2", label="v2", date="2026-12-02", size="2 KB",
+                rel_path="figs/_history/Fig1/v2.png", abs_path=None,
+                thumb_src=small_uri, full_src=big_uri,
+            ),
+        ]
+        # Distinct thumb vs full on a separate figure should both stay intact
+        distinct_fig = sp.FigureItem(
+            label="Fig. 2", sort_key=(0, 2, ""), rel_path="figs/Fig2.png",
+            abs_path=None, size=2048, mtime=fig.mtime, previewable=True,
+            format_tag="PNG", thumb_src=small_uri, full_src=big_uri,
+            versions=[], embedded=True,
+        )
+        model["figures"].append(distinct_fig)
+
+        payload = sp.build_workbench_payload(model)
+        f0 = payload["figures"][0]
+        self.assertEqual(f0["versions"][0]["thumb_src"], "")
+        self.assertEqual(f0["versions"][0]["full_src"], same_uri)
+        self.assertEqual(f0["versions"][1]["thumb_src"], small_uri)
+        self.assertEqual(f0["versions"][1]["full_src"], big_uri)
+
+        f1 = payload["figures"][1]
+        self.assertEqual(f1["thumb_src"], small_uri)
+        self.assertEqual(f1["full_src"], big_uri)
+
     def test_scientific_docx_structure_in_reader_and_version_comparisons(self):
         def run(text, script=""):
             props = f'<w:rPr><w:vertAlign w:val="{script}"/></w:rPr>' if script else ""

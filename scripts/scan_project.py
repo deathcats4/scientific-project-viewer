@@ -3102,11 +3102,17 @@ def build_workbench_payload(
         asset = None if f.embedded else f.abs_path
         f_thumb = register_asset(asset, "thumb", f.thumb_src) if f.previewable else ""
         f_full = register_asset(asset, "full", f.full_src) if f.previewable else ""
+        # Deduplicate identical embedded data:image/ previews
+        if f_thumb == f_full and f_full.startswith("data:image/"):
+            f_thumb = ""
         vers_out = []
         if not share_mode:
             for v in f.versions:
                 v_thumb = register_asset(v.abs_path, "thumb", v.thumb_src) if v.thumb_src else ""
                 v_full = register_asset(v.abs_path, "full", v.full_src) if v.full_src else ""
+                # Deduplicate identical embedded data:image/ previews
+                if v_thumb == v_full and v_full.startswith("data:image/"):
+                    v_thumb = ""
                 vers_out.append(
                     {
                         "id": v.id,

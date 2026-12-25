@@ -5004,8 +5004,9 @@
 
         listEl.innerHTML = DATA.figures.map(function (f, idx) {
           var active = idx === state.activeFigIdx ? " is-active" : "";
-          var thumb = f.previewable && f.thumb_src
-            ? '<img class="fig-mini-thumb" src="' + esc(f.thumb_src) + '" alt="' + esc(f.label) + '" loading="lazy">'
+          var thumbSrc = f.thumb_src || f.full_src;
+          var thumb = f.previewable && thumbSrc
+            ? '<img class="fig-mini-thumb" src="' + esc(thumbSrc) + '" alt="' + esc(f.label) + '" loading="lazy">'
             : '<div class="fig-mini-thumb"></div>';
           var badge = figCmtCount[f.label] ? '<span class="mark-cmt">' + figCmtCount[f.label] + "</span>" : "";
           return (
