@@ -24,6 +24,7 @@ ALLOWLIST_FILES = (
     "scripts/measurement_changes.py",
     "scripts/paperdiff_omml.py",
     "scripts/PAPERDIFF_LICENSE.txt",
+    "scripts/mathtype_ole.py",
     "scripts/live_server.py",
     "scripts/history_extractor.py",
     "scripts/rich_render.py",
@@ -31,6 +32,7 @@ ALLOWLIST_FILES = (
     "scripts/tests/test_scan_project.py",
     "scripts/tests/test_word_discovery.py",
     "scripts/tests/test_measurement_changes.py",
+    "scripts/tests/test_mathtype_ole.py",
     "templates/workbench.html",
 )
 

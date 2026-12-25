@@ -1329,6 +1329,8 @@ assert.strictEqual(pane.scrollTop, 980);
             self.assertTrue(any(n.endswith("scripts/measurement_changes.py") for n in names))
             self.assertTrue(any(n.endswith("scripts/paperdiff_omml.py") for n in names))
             self.assertTrue(any(n.endswith("scripts/PAPERDIFF_LICENSE.txt") for n in names))
+            self.assertIn("scientific-project-viewer/scripts/mathtype_ole.py", names)
+            self.assertIn("scientific-project-viewer/scripts/tests/test_mathtype_ole.py", names)
             self.assertIn("scientific-project-viewer/LICENSE", names)
             self.assertIn("scientific-project-viewer/CLI_JSON.md", names)
             self.assertTrue(any("fixtures/synthetic-paper/" in n for n in names))
