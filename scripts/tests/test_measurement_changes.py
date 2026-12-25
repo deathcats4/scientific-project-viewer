@@ -22,6 +22,15 @@ class MeasurementChangeTests(unittest.TestCase):
             ("120 Ma", "121 Ma"),
             ("5 g / t", "5 mg / g"),
             ("58℃", "65 °C"),
+            ("0.25 mL/min", "0.40 mL/min"),
+            ("4.15 km/s", "4.62 km/s"),
+            ("2.65 g/cm³", "2.71 g/cm³"),
+            ("0.42 mD", "0.31 mD"),
+            ("1.2e-5 mD", "3.4e-5 mD"),
+            ("2.5 mol/L", "3.0 mol/L"),
+            ("12 W/m²", "15 W/m²"),
+            ("420 J/kg", "460 J/kg"),
+            ("1.5 MPa/m", "2.1 MPa/m"),
         ):
             with self.subTest(before=before, after=after):
                 self.assertEqual(
@@ -147,6 +156,33 @@ class MeasurementChangeTests(unittest.TestCase):
         ):
             with self.subTest(before=before, after=after):
                 self.assertEqual(find_measurement_changes(before, after), [])
+
+    def test_compound_range_boundaries_keep_adjacent_values_paired(self):
+        self.assertEqual(
+            find_measurement_changes(
+                "Radius decreased from 12.4 µm to 8.6 µm at 85 ± 2 °C under 25.0 MPa.",
+                "Radius decreased from 12.4 µm to 6.2 µm at 92 ± 1.5 °C under 30.5 MPa.",
+            ),
+            [
+                {"before": "85 ± 2 °C", "after": "92 ± 1.5 °C"},
+                {"before": "25.0 MPa", "after": "30.5 MPa"},
+            ],
+        )
+        self.assertEqual(
+            find_measurement_changes(
+                "Reaction time was 12–18 h with flow rate 0.25 mL/min.",
+                "Reaction time was 16–24 h with flow rate 0.40 mL/min.",
+            ),
+            [{"before": "0.25 mL/min", "after": "0.40 mL/min"}],
+        )
+        # Exponent after caret must never emit a partial negative measurement.
+        self.assertEqual(
+            find_measurement_changes(
+                "Permeability was 1.2 × 10^-5 mD.",
+                "Permeability was 3.4 × 10^-4 mD.",
+            ),
+            [],
+        )
 
     def test_results_are_bounded(self):
         before = "; ".join(f"Sample {i} held 15 µm" for i in range(15))

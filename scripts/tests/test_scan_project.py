@@ -2831,6 +2831,145 @@ console.log('NODE_JS_LOGIC_OK');
         wiki_html = render_inline_scientific(wiki)
         self.assertIn('href="https://en.wikipedia.org/wiki/Graph_(discrete_mathematics)"', wiki_html)
 
+    def test_stage4_utf16_bom_and_read_limit_diagnosis(self) -> None:
+        """P0: UTF-16 LE/BE BOM manuscripts decode cleanly and failures use MAX_TEXT_READ_BYTES."""
+        import history_extractor as he
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            v1_le = root / "utf16_le_v1.md"
+            v1_be = root / "utf16_be_v1.md"
+            bin_f = root / "binary_null.txt"
+            big_f = root / "oversized.md"
+            v1_le.write_bytes("# Title\n\nPorosity was 12.1%.\n".encode("utf-16-le"))
+            v1_le.write_bytes(b"\xff\xfe" + v1_le.read_bytes())
+            v1_be.write_bytes(b"\xfe\xff" + "# Title\n\nPorosity was 15.6%.\n".encode("utf-16-be"))
+            bin_f.write_bytes(b"NOT_UTF16\x00\x01\x02BINARY")
+            big_f.write_bytes(b"a" * (sp.MAX_TEXT_READ_BYTES + 16))
+
+            txt_le, err_le = sp.read_manuscript_text_with_reason(root, v1_le)
+            txt_be, err_be = sp.read_manuscript_text_with_reason(root, v1_be)
+            self.assertIsNone(err_le)
+            self.assertIsNone(err_be)
+            self.assertIn("12.1%", txt_le or "")
+            self.assertIn("15.6%", txt_be or "")
+            self.assertIn("12.1%", he._safe_read(v1_le, root) or "")
+            self.assertIsNone(sp.safe_read_text(bin_f))
+
+            # Missing / oversized / binary must diagnose cleanly with MAX_TEXT_READ_BYTES (no NameError)
+            _, miss_err = sp.read_manuscript_text_with_reason(root, root / "missing.md")
+            _, big_err = sp.read_manuscript_text_with_reason(root, big_f)
+            _, bin_err = sp.read_manuscript_text_with_reason(root, bin_f)
+            self.assertEqual(miss_err["limit_bytes"], sp.MAX_TEXT_READ_BYTES)
+            self.assertEqual(big_err["code"], "size_limit_exceeded")
+            self.assertEqual(big_err["limit_bytes"], sp.MAX_TEXT_READ_BYTES)
+            self.assertIn("2 MiB", big_err["reason"])
+            self.assertEqual(bin_err["limit_bytes"], sp.MAX_TEXT_READ_BYTES)
+
+    def test_stage4_word_table_embedded_figures_same_cell_and_row_paired(self) -> None:
+        """P1: embedded_word_figures extracts images from table cells and row-paired layout tables."""
+        import zipfile
+        png_bytes = (
+            b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR\x00\x00\x00\x01\x00\x00\x00\x01"
+            b"\x08\x02\x00\x00\x00\x90wS\xde\x00\x00\x00\x0cIDATx\x9cc\xf8\x0f\x00"
+            b"\x00\x01\x01\x00\x05\x18\xd8N\x00\x00\x00\x00IEND\xaeB`\x82"
+        )
+        ns_decl = (
+            'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" '
+            'xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" '
+            'xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"'
+        )
+        doc_xml = (
+            f'<?xml version="1.0" encoding="UTF-8"?><w:document {ns_decl}><w:body>'
+            '<w:tbl><w:tr>'
+            '<w:tc><w:p><w:r><a:blip r:embed="rId1"/></w:r></w:p><w:p><w:r><w:t>Fig. 1. Same-cell panel A.</w:t></w:r></w:p></w:tc>'
+            '<w:tc><w:p><w:r><a:blip r:embed="rId2"/></w:r></w:p><w:p><w:r><w:t>Fig. 2. Same-cell panel B.</w:t></w:r></w:p></w:tc>'
+            '</w:tr></w:tbl>'
+            '<w:tbl>'
+            '<w:tr><w:tc><w:p><w:r><a:blip r:embed="rId1"/></w:r></w:p></w:tc><w:tc><w:p><w:r><a:blip r:embed="rId2"/></w:r></w:p></w:tc></w:tr>'
+            '<w:tr><w:tc><w:p><w:r><w:t>Fig. 3. Row-paired panel C.</w:t></w:r></w:p></w:tc><w:tc><w:p><w:r><w:t>Fig. 4. Row-paired panel D.</w:t></w:r></w:p></w:tc></w:tr>'
+            '</w:tbl>'
+            '</w:body></w:document>'
+        )
+        rels_xml = (
+            '<?xml version="1.0" encoding="UTF-8"?>'
+            '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
+            '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="media/a.png"/>'
+            '<Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="media/b.png"/>'
+            '</Relationships>'
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            docx_path = Path(tmp) / "table_figs.docx"
+            with zipfile.ZipFile(docx_path, "w") as z:
+                z.writestr("word/document.xml", doc_xml)
+                z.writestr("word/_rels/document.xml.rels", rels_xml)
+                z.writestr("word/media/a.png", png_bytes)
+                z.writestr("word/media/b.png", png_bytes)
+            st = docx_path.stat()
+            entry = sp.FileEntry(
+                rel_path="table_figs.docx", abs_path=docx_path, name=docx_path.name,
+                ext=".docx", size=st.st_size, mtime=st.st_mtime,
+                stem=docx_path.stem, version=None, family_key="table_figs", is_noise=False,
+            )
+            figs = sp.embedded_word_figures(entry)
+            self.assertEqual(sorted(f.label for f in figs), ["Fig. 1", "Fig. 2", "Fig. 3", "Fig. 4"])
+
+    def test_stage4_tex_code_protection_tables_and_nested_cases(self) -> None:
+        """P1: verbatim/lstlisting/minted stay fenced, longtable/tabularx convert cleanly, nested cases render."""
+        import rich_render as rr
+
+        tex = (
+            "\\documentclass{article}\n\\begin{document}\n"
+            "\\section{Code}\n"
+            "\\begin{verbatim}\n# printf(\"%d%% cost=$100\\n\", x);\n% keep comment\n\\end{verbatim}\n"
+            "\\begin{lstlisting}[language=Python]\n# 50% threshold\nrate = 0.5\n\\end{lstlisting}\n"
+            "\\begin{minted}[linenos]{bash}\n# 100% shell comment\necho $HOME\n\\end{minted}\n"
+            "\\section{Tables}\n"
+            "\\begin{longtable}{lc}\n"
+            "\\caption{Long summary} \\\\\n"
+            "\\toprule\nName & Val \\\\\n\\midrule\n\\endfirsthead\n"
+            "\\toprule\nName & Val \\\\\n\\midrule\n\\endhead\n"
+            "Footer \\\\\n\\endfoot\nLastFooter \\\\\n\\endlastfoot\n"
+            "A & 1 \\\\\n\\bottomrule\n\\end{longtable}\n"
+            "\\begin{table}\\caption{Wide summary}\n"
+            "\\begin{tabularx}{\\textwidth}{lX}\nKey & Note \\\\\nK1 & Hello \\\\\n\\end{tabularx}\n\\end{table}\n"
+            "\\section{Math}\n"
+            "\\begin{align}\nf(x) &= \\begin{cases}\nx^2 & x \\ge 0 \\\\\n-x & x < 0\n\\end{cases} \\\\\n"
+            "g(x) &= \\frac{\\alpha}{\\beta}\n\\end{align}\n"
+            "\\end{document}\n"
+        )
+        cleaned = sp.clean_tex_source(tex)
+        secs = sp._split_into_sections_with_levels(cleaned)
+        self.assertEqual([s[0] for s in secs], ["Code", "Tables", "Math"])
+        self.assertIn("% keep comment", cleaned)
+        self.assertIn("# 50% threshold", cleaned)
+        self.assertIn("# 100% shell comment", cleaned)
+        self.assertIn("cost=$100", cleaned)
+        # longtable header not duplicated and footer dropped
+        tables_sec = next(s for s in secs if s[0] == "Tables")
+        tables_txt = "\n".join(tables_sec[1])
+        self.assertEqual(tables_txt.count("| Name | Val |"), 1)
+        self.assertNotIn("Footer", tables_txt)
+        self.assertNotIn("LastFooter", tables_txt)
+        self.assertRegex(tables_txt, r"Table \d+\. Long summary")
+        self.assertRegex(tables_txt, r"Table \d+\. Wide summary")
+        self.assertIn("| Key | Note |", tables_txt)
+        # Nested cases inside aligned renders without raw markers
+        math_html = rr.render_rich_block(next(s for s in secs if s[0] == "Math")[1][0])[1]
+        self.assertIn("math-aligned", math_html)
+        self.assertIn("math-cases", math_html)
+        self.assertNotIn(r"\begin{cases}", math_html)
+        self.assertNotIn("endcases", math_html)
+
+    def test_stage4_workbench_figure_compare_responsive_css(self) -> None:
+        """P2: side-by-side figure comparison uses minmax(0,1fr) and responsive wrapping at 1280px."""
+        repo_root = Path(__file__).resolve().parents[2]
+        html_txt = (repo_root / "templates" / "workbench.html").read_text(encoding="utf-8")
+        self.assertIn("grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);", html_txt)
+        self.assertIn(".fig-list-rail { width: 180px; }", html_txt)
+        self.assertIn(".fig-detail-rail { width: 256px; }", html_txt)
+        self.assertIn(".fig-stage-bar {", html_txt)
+
 
 if __name__ == "__main__":
     unittest.main()

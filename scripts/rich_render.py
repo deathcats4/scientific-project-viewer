@@ -289,10 +289,7 @@ def _read_braced_group(s: str, pos: int) -> tuple[str, int]:
     return s[pos], pos + 1
 
 
-_MATRIX_ENV_RE = re.compile(
-    r"\\begin\{(cases|matrix|pmatrix|bmatrix|Bmatrix|vmatrix|Vmatrix|aligned|gathered|split)\}(.*?)\\end\{\1\}",
-    re.DOTALL,
-)
+_ENV_TAG_RE = re.compile(r"\\(begin|end)\{([A-Za-z*]+)\}")
 _MATRIX_FENCES = {
     "cases": ("{", ""),
     "matrix": ("", ""),
@@ -302,24 +299,121 @@ _MATRIX_FENCES = {
     "vmatrix": ("|", "|"),
     "Vmatrix": ("‖", "‖"),
     "aligned": ("", ""),
+    "align": ("", ""),
+    "align*": ("", ""),
     "gathered": ("", ""),
     "split": ("", ""),
 }
 
 
+def _find_top_matrix_env(expr: str, start: int = 0) -> tuple[int, int, str, str] | None:
+    """Find the next balanced top-level supported matrix/align/cases environment using a stack."""
+    pos = start
+    while True:
+        m = _ENV_TAG_RE.search(expr, pos)
+        if not m:
+            return None
+        kind, env = m.group(1), m.group(2)
+        if kind != "begin" or env not in _MATRIX_FENCES:
+            pos = m.end()
+            continue
+        outer_start = m.start()
+        inner_start = m.end()
+        stack = [env]
+        scan = inner_start
+        while stack:
+            tm = _ENV_TAG_RE.search(expr, scan)
+            if not tm:
+                return None
+            t_kind, t_env = tm.group(1), tm.group(2)
+            if t_kind == "begin":
+                stack.append(t_env)
+            elif t_kind == "end" and stack[-1] == t_env:
+                stack.pop()
+                if not stack:
+                    return outer_start, tm.end(), env, expr[inner_start:tm.start()]
+            else:
+                return None
+            scan = tm.end()
+
+
+def _split_math_env(body: str, sep: str) -> list[str]:
+    """Split a math environment body on `\\\\` or `&` only at nesting depth 0 outside inner envs and braces."""
+    items: list[str] = []
+    buf: list[str] = []
+    brace_depth = 0
+    env_depth = 0
+    i = 0
+    n = len(body)
+    while i < n:
+        ch = body[i]
+        if ch == "\\":
+            if body.startswith("\\begin{", i):
+                env_depth += 1
+                end_b = body.find("}", i + 7)
+                if end_b != -1:
+                    buf.append(body[i:end_b + 1])
+                    i = end_b + 1
+                    continue
+            elif body.startswith("\\end{", i):
+                env_depth = max(0, env_depth - 1)
+                end_b = body.find("}", i + 5)
+                if end_b != -1:
+                    buf.append(body[i:end_b + 1])
+                    i = end_b + 1
+                    continue
+            if sep == "\\\\" and brace_depth == 0 and env_depth == 0 and body.startswith("\\\\", i):
+                items.append("".join(buf))
+                buf = []
+                i += 2
+                # Skip optional vertical row spacing like [2mm]
+                j = i
+                while j < n and body[j].isspace():
+                    j += 1
+                if j < n and body[j] == "[":
+                    end_opt = body.find("]", j + 1)
+                    if end_opt != -1:
+                        i = end_opt + 1
+                continue
+            if i + 1 < n:
+                buf.append(body[i:i + 2])
+                i += 2
+                continue
+        if ch == "{":
+            brace_depth += 1
+            buf.append(ch)
+            i += 1
+            continue
+        if ch == "}":
+            brace_depth = max(0, brace_depth - 1)
+            buf.append(ch)
+            i += 1
+            continue
+        if sep == "&" and brace_depth == 0 and env_depth == 0 and ch == "&":
+            items.append("".join(buf))
+            buf = []
+            i += 1
+            continue
+        buf.append(ch)
+        i += 1
+    items.append("".join(buf))
+    return items
+
+
 def _render_matrix_or_cases(env: str, body: str, alphabet: dict[int, int] | None = None) -> str:
-    rows = [r.strip() for r in re.split(r"\\\\", body) if r.strip()]
+    rows = [r.strip() for r in _split_math_env(body, "\\\\") if r.strip()]
     if not rows:
         return ""
+    css_env = env.rstrip("*")
     l_fence, r_fence = _MATRIX_FENCES.get(env, ("", ""))
     tr_html = []
     for row in rows:
-        cells = [c.strip() for c in row.split("&")]
+        cells = [c.strip() for c in _split_math_env(row, "&")]
         tds = []
         for c_idx, c in enumerate(cells):
-            if env in ("aligned", "split"):
+            if css_env in ("aligned", "align", "split"):
                 al = "right" if c_idx == 0 and len(cells) > 1 else "left"
-            elif env == "cases":
+            elif css_env == "cases":
                 al = "left"
             else:
                 al = "center"
@@ -331,22 +425,26 @@ def _render_matrix_or_cases(env: str, body: str, alphabet: dict[int, int] | None
     tbl = f'<table class="math-grid" style="display:inline-table;vertical-align:middle;border-collapse:collapse;margin:0 2px">{"".join(tr_html)}</table>'
     left_el = f'<span class="math-fence" style="font-size:1.35em;vertical-align:middle">{html.escape(l_fence)}</span>' if l_fence else ""
     right_el = f'<span class="math-fence" style="font-size:1.35em;vertical-align:middle">{html.escape(r_fence)}</span>' if r_fence else ""
-    return f'<span class="math-{env}" style="display:inline-flex;align-items:center">{left_el}{tbl}{right_el}</span>'
+    return f'<span class="math-{css_env}" style="display:inline-flex;align-items:center">{left_el}{tbl}{right_el}</span>'
 
 
 def render_latex_expr(expr: str, *, alphabet: dict[int, int] | None = None) -> str:
     """Recursively render a subset of scientific LaTeX math into clean semantic HTML."""
-    # Support common matrices and piecewise cases natively before falling back to raw code
-    if _MATRIX_ENV_RE.search(expr):
+    # Support nested matrices, align, and piecewise cases natively via depth-aware matching
+    first_env = _find_top_matrix_env(expr, 0)
+    if first_env is not None:
         parts: list[str] = []
         cursor = 0
-        for m in _MATRIX_ENV_RE.finditer(expr):
-            if m.start() > cursor:
-                before = expr[cursor:m.start()].strip()
+        found = first_env
+        while found is not None:
+            e_start, e_end, env_name, env_body = found
+            if e_start > cursor:
+                before = expr[cursor:e_start].strip()
                 if before:
                     parts.append(render_latex_expr(before, alphabet=alphabet))
-            parts.append(_render_matrix_or_cases(m.group(1), m.group(2), alphabet=alphabet))
-            cursor = m.end()
+            parts.append(_render_matrix_or_cases(env_name, env_body, alphabet=alphabet))
+            cursor = e_end
+            found = _find_top_matrix_env(expr, cursor)
         if cursor < len(expr):
             after = expr[cursor:].strip()
             if after:
@@ -668,6 +766,18 @@ def render_rich_block(para: str) -> tuple[str, str]:
     block_kind is one of: 'math' | 'table' | 'eq' | 'text'.
     """
     stripped = para.strip()
+
+    # 0. Fenced code block (Markdown ```lang ... ``` or stashed LaTeX verbatim/lstlisting/minted)
+    m_fence = re.match(r"^(`{3,}|~{3,})([^\r\n]*)\r?\n(.*?)\r?\n\1$", stripped, re.DOTALL)
+    if m_fence:
+        code_body = m_fence.group(3)
+        return (
+            "text",
+            '<pre class="sci-code-block" style="margin:8px 0;padding:10px 12px;border-radius:6px;'
+            'background:var(--bg-soft,#f6f7f9);border:1px solid var(--line,#e4e7ec);overflow-x:auto;'
+            'font-family:var(--mono,ui-monospace,monospace);font-size:12.5px;line-height:1.55;white-space:pre">'
+            f"<code>{html.escape(code_body)}</code></pre>",
+        )
 
     # 1. Display LaTeX math block: $$...$$ (1) or raw \begin{equation|align|gather|multline}
     m_math = DISPLAY_MATH_RE.match(stripped)
