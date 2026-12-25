@@ -65,6 +65,7 @@ IMAGE_PRIORITY = {".png": 6, ".jpg": 5, ".jpeg": 5, ".webp": 4, ".tif": 3, ".tif
 
 MAX_TEXT_READ_BYTES = 2 * 1024 * 1024
 MAX_PREVIEW_IMAGE_BYTES = 8 * 1024 * 1024
+MAX_DOCX_BYTES = 50 * 1024 * 1024
 MAX_DIFF_PARAGRAPH_TOKENS = 4000
 DIFF_WORD_RATIO_THRESHOLD = 0.35
 
@@ -182,8 +183,16 @@ TOKEN_RE = re.compile(
 )
 HEADING_RE = re.compile(r"^(#{1,5})\s+(.+?)\s*$")
 TEX_SECTION_RE = re.compile(r"^\\(?:chapter|(?:sub)*section|paragraph)\*?\{(.+?)\}")
+FIGURE_NUMBER = r"(?P<supp>S?)(?P<first>\d{1,3})(?:\.(?P<second>\d{1,3}))?"
+FIGURE_NUMBER_END = r"(?!\d|\.\d)"
 FIGURE_ID_RE = re.compile(
-    r"(?:^|[_\-\s/\\])(?:fig(?:ure)?\.?[_\-\s]?([sS]?\d{1,3}(?:\.\d{1,3})?(?:[a-z](?=[_\-\s.]|$))?)|图[_\-\s]?([sS]?\d{1,3}(?:\.\d{1,3})?(?:[a-z](?=[_\-\s.]|$))?))",
+    rf"(?:(?:^|[_\-\s/\\])fig(?:ure)?\.?|(?P<chinese>附?图))"
+    rf"[_\-\s]?{FIGURE_NUMBER}{FIGURE_NUMBER_END}(?P<panel>[a-z](?=[_\-\s.\u4e00-\u9fff]|$))?",
+    re.IGNORECASE,
+)
+FIGURE_CAPTION_RE = re.compile(
+    rf"^(?:fig(?:ure)?\.?|(?P<chinese>附?图))\s*{FIGURE_NUMBER}(?P<panel>[a-z]?){FIGURE_NUMBER_END}"
+    r"(?!\s*[-–—−]\s*S?\d)(?=\s+\S|[:：.。|—–-])",
     re.IGNORECASE,
 )
 
@@ -533,7 +542,7 @@ def extract_docx_text_safe(path: Path) -> str | None:
     w_ns = f"{{{ns['w']}}}"
     style_levels: dict[str, int] = {}
     try:
-        if path.stat().st_size > 50 * 1024 * 1024:
+        if path.stat().st_size > MAX_DOCX_BYTES:
             return None
         with zipfile.ZipFile(path, "r") as zf:
             if "word/document.xml" not in zf.namelist():
@@ -611,7 +620,7 @@ def extract_docx_text_safe(path: Path) -> str | None:
 def extract_docx_comments_safe(path: Path) -> list[DecisionItem]:
     """Extract native Word review comments from word/comments.xml (read-only, bounded)."""
     try:
-        if path.stat().st_size > 50 * 1024 * 1024:
+        if path.stat().st_size > MAX_DOCX_BYTES:
             return []
         with zipfile.ZipFile(path, "r") as zf:
             if "word/comments.xml" not in zf.namelist():
@@ -1365,30 +1374,29 @@ def collect_companions(
     return items[:6]
 
 
+def _fig_num_key(first: str, second: str | None) -> tuple[int, int]:
+    # Keep plain Fig. 3 separate from Fig. 3.0 and sort it first.
+    return int(first), int(second) if second is not None else -1
+
+
 def _fmt_fig_num(num_key: tuple[int, int]) -> str:
-    return f"{num_key[0]}.{num_key[1]}" if num_key[1] else str(num_key[0])
+    first, second = num_key
+    return f"{first}.{second}" if second >= 0 else str(first)
+
+
+def _figure_label_from_match(match: re.Match[str]) -> tuple[str, tuple[int, tuple[int, int], str]]:
+    is_supp = bool(match["supp"]) or match["chinese"] == "附图"
+    num_key = _fig_num_key(match["first"], match["second"])
+    panel = (match["panel"] or "").lower()
+    return f"Fig. {'S' if is_supp else ''}{_fmt_fig_num(num_key)}{panel}", (int(is_supp), num_key, panel)
 
 
 def parse_figure_label(name: str) -> tuple[str, tuple[int, tuple[int, int], str]] | None:
     low = name.lower()
     if "graphical_abstract" in low or "graphical-abstract" in low or low.startswith("ga_") or low.startswith("toc_"):
         return "GA", (2, (0, 0), low)
-    m = FIGURE_ID_RE.search(name)
-    if not m:
-        return None
-    raw = (m.group(1) or m.group(2) or "").strip()
-    m_parts = re.match(r"^([sS]?)(\d{1,3})(?:\.(\d{1,3}))?([a-zA-Z]?)$", raw)
-    if not m_parts:
-        return None
-    is_supp = bool(m_parts.group(1))
-    num = int(m_parts.group(2))
-    sub = int(m_parts.group(3)) if m_parts.group(3) else 0
-    panel = m_parts.group(4).lower()
-    num_key = (num, sub)
-    num_str = _fmt_fig_num(num_key)
-    if is_supp:
-        return f"Fig. S{num_str}{panel}", (1, num_key, panel or "")
-    return f"Fig. {num_str}{panel}", (0, num_key, panel or "")
+    match = FIGURE_ID_RE.search(name)
+    return _figure_label_from_match(match) if match else None
 
 
 def _path_has_excluded_fig_dir(rel_path: str) -> bool:
@@ -1413,13 +1421,13 @@ def _extract_cited_figure_refs(active_texts: list[str]) -> tuple[set[tuple[int, 
     cited_supp: set[tuple[int, int]] = set()
     cited_panels: set[str] = set()
     main_group_re = re.compile(
-        r"(?:\b(?:Figs?|Figures?)\.?\s*(?!S)(\d{1,3}(?:\.\d{1,3})?(?:[a-z](?=\b|[\s,.;:）)]|$))?(?:\s*(?:[–\-]|,|、|and|&|和)\s*\d{1,3}(?:\.\d{1,3})?(?:[a-z](?=\b|[\s,.;:）)]|$))?)*)"
-        r"|(?<!附)图\s*(?!S)(\d{1,3}(?:\.\d{1,3})?(?:[a-z](?=\b|[\s,.;:）)]|$))?(?:\s*(?:[–\-]|,|、|和)\s*\d{1,3}(?:\.\d{1,3})?(?:[a-z](?=\b|[\s,.;:）)]|$))?)*))",
+        r"(?:\b(?:Figs?|Figures?)\.?\s*(?!S)(\d{1,3}(?:\.\d{1,3})?(?:[a-z](?=\b|[\s,.;:）)]|$))?(?:\s*(?:[-–—−]|,|、|and|&|和)\s*\d{1,3}(?:\.\d{1,3})?(?:[a-z](?=\b|[\s,.;:）)]|$))?)*)"
+        r"|(?<!附)图\s*(?!S)(\d{1,3}(?:\.\d{1,3})?(?:[a-z](?=\b|[\s,.;:）)]|$))?(?:\s*(?:[-–—−]|,|、|和)\s*\d{1,3}(?:\.\d{1,3})?(?:[a-z](?=\b|[\s,.;:）)]|$))?)*))",
         re.IGNORECASE,
     )
     supp_group_re = re.compile(
-        r"(?:\b(?:Figs?|Figures?)\.?\s*S(\d{1,3}(?:\.\d{1,3})?(?:[a-z](?=\b|[\s,.;:）)]|$))?(?:\s*(?:[–\-]|,|、|and|&|和)\s*S?\d{1,3}(?:\.\d{1,3})?(?:[a-z](?=\b|[\s,.;:）)]|$))?)*)"
-        r"|附图\s*S?(\d{1,3}(?:\.\d{1,3})?(?:[a-z](?=\b|[\s,.;:）)]|$))?(?:\s*(?:[–\-]|,|、|和)\s*S?\d{1,3}(?:\.\d{1,3})?(?:[a-z](?=\b|[\s,.;:）)]|$))?)*))",
+        r"(?:\b(?:Figs?|Figures?)\.?\s*S(\d{1,3}(?:\.\d{1,3})?(?:[a-z](?=\b|[\s,.;:）)]|$))?(?:\s*(?:[-–—−]|,|、|and|&|和)\s*S?\d{1,3}(?:\.\d{1,3})?(?:[a-z](?=\b|[\s,.;:）)]|$))?)*)"
+        r"|附图\s*S?(\d{1,3}(?:\.\d{1,3})?(?:[a-z](?=\b|[\s,.;:）)]|$))?(?:\s*(?:[-–—−]|,|、|和)\s*S?\d{1,3}(?:\.\d{1,3})?(?:[a-z](?=\b|[\s,.;:）)]|$))?)*))",
         re.IGNORECASE,
     )
 
@@ -1429,13 +1437,14 @@ def _extract_cited_figure_refs(active_texts: list[str]) -> tuple[set[tuple[int, 
             tok = token.strip()
             if not tok:
                 continue
-            m_rng = re.match(r"^(\d{1,3})(?:\.(\d{1,3}))?\s*[–\-]\s*(\d{1,3})(?:\.(\d{1,3}))?$", tok)
+            m_rng = re.match(r"^(\d{1,3})(?:\.(\d{1,3}))?\s*[-–—−]\s*(\d{1,3})(?:\.(\d{1,3}))?$", tok)
             if m_rng:
-                a1, a2, b1, b2 = int(m_rng.group(1)), int(m_rng.group(2) or 0), int(m_rng.group(3)), int(m_rng.group(4) or 0)
-                if a2 == 0 and b2 == 0:
+                a1, a2 = _fig_num_key(m_rng.group(1), m_rng.group(2))
+                b1, b2 = _fig_num_key(m_rng.group(3), m_rng.group(4))
+                if a2 == b2 == -1:
                     for n in range(a1, min(b1, a1 + 20) + 1):
-                        dest.add((n, 0))
-                elif a1 == b1 and a2 > 0 and b2 >= a2:
+                        dest.add((n, -1))
+                elif a1 == b1 and 0 <= a2 <= b2:
                     for s in range(a2, min(b2, a2 + 20) + 1):
                         dest.add((a1, s))
                 else:
@@ -1444,10 +1453,8 @@ def _extract_cited_figure_refs(active_texts: list[str]) -> tuple[set[tuple[int, 
             else:
                 m_one = re.match(r"^(\d{1,3})(?:\.(\d{1,3}))?([a-zA-Z]?)$", tok)
                 if m_one:
-                    num = int(m_one.group(1))
-                    sub = int(m_one.group(2)) if m_one.group(2) else 0
+                    num_key = _fig_num_key(m_one.group(1), m_one.group(2))
                     panel = m_one.group(3).lower()
-                    num_key = (num, sub)
                     dest.add(num_key)
                     if panel:
                         cited_panels.add(f"Fig. {'S' if is_supp else ''}{_fmt_fig_num(num_key)}{panel}")
@@ -1468,7 +1475,7 @@ def embedded_word_figures(entry: FileEntry) -> list[FigureItem]:
           "w": "http://schemas.openxmlformats.org/wordprocessingml/2006/main"}
     rid = "{http://schemas.openxmlformats.org/officeDocument/2006/relationships}embed"
     budget = 40 * 1024 * 1024
-    if entry.size > 50 * 1024 * 1024:
+    if entry.size > MAX_DOCX_BYTES:
         return []
     try:
         with zipfile.ZipFile(entry.abs_path) as z:
@@ -1492,13 +1499,10 @@ def embedded_word_figures(entry: FileEntry) -> list[FigureItem]:
                 if len(pics) != 1 or caption.tag != f"{{{ns['w']}}}p":
                     continue
                 title = _extract_docx_para_text(caption, ns)
-                m = re.match(r"^(?:图|fig(?:ure)?\.?)\s*([sS]?\d{1,3}(?:\.\d{1,3})?)(?=\s|[.:：。\u3000])", title, re.I)
+                m = FIGURE_CAPTION_RE.match(title)
                 if not m:
                     continue
-                parsed = parse_figure_label("Fig " + m[1])
-                if not parsed:
-                    continue
-                label, key = parsed
+                label, key = _figure_label_from_match(m)
                 if label in items:
                     ambiguous.add(label)
                     continue
@@ -2755,23 +2759,8 @@ def _serialize_diff_sections(
     available_figs: set[str],
     compact: bool = False,
 ) -> list[dict[str, Any]]:
-    caption_fig_re = re.compile(
-        r"^(?:图\s*(\d{1,3}(?:\.\d{1,3})?[a-z]?)(?:\s*[:：.。|—–\-]|\s+[^\s]{2,})|Fig(?:ure)?\.?\s*(S?\d{1,3}(?:\.\d{1,3})?[a-z]?)\s*[:：.|—–\-])",
-        re.IGNORECASE,
-    )
     toc_sec_re = re.compile(r"(?:目录|插图清单|附表清单|list\s+of\s+figures|table\s+of\s+contents)", re.IGNORECASE)
     toc_tail_re = re.compile(r"(?:[^\da-zA-Z.]|\s)\d{1,4}$")
-
-    def _match_caption_label(text: str) -> str:
-        m_cap = caption_fig_re.match(text)
-        if not m_cap:
-            return ""
-        raw_f = (m_cap.group(1) or m_cap.group(2) or "").strip()
-        m_fp = re.match(r"^([sS]?)(\d{1,3})(?:\.(\d{1,3}))?([a-zA-Z]?)$", raw_f)
-        if m_fp:
-            num_str = _fmt_fig_num((int(m_fp.group(2)), int(m_fp.group(3)) if m_fp.group(3) else 0))
-            return f"Fig. {'S' if m_fp.group(1) else ''}{num_str}{m_fp.group(4).lower()}"
-        return f"Fig. {raw_f}"
 
     # Pre-select best paragraph anchor per figure label, skipping TOC/List-of-Figures entries when body caption exists.
     chosen_fig_anchor: dict[str, tuple[str, int]] = {}
@@ -2782,8 +2771,11 @@ def _serialize_diff_sections(
             if p.kind == "delete" or p.block_kind != "text":
                 continue
             txt = p.plain_text.strip()
-            flbl = _match_caption_label(txt)
-            if not flbl or flbl not in available_figs:
+            caption = FIGURE_CAPTION_RE.match(txt)
+            if not caption:
+                continue
+            flbl, _ = _figure_label_from_match(caption)
+            if flbl not in available_figs:
                 continue
             is_toc = sec_is_toc or bool(toc_tail_re.search(txt))
             if flbl not in chosen_fig_anchor or (chosen_fig_is_toc[flbl] and not is_toc):

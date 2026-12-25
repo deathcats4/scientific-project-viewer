@@ -1756,6 +1756,8 @@ assert.strictEqual(ctx.normalizeFigRefLabel('Supplementary Fig. 2b'), 'Fig. S2b'
 assert.strictEqual(ctx.normalizeFigRefLabel('Fig. 1a-c'), 'Fig. 1');
 assert.strictEqual(ctx.normalizeFigRefLabel('图3.1'), 'Fig. 3.1');
 assert.strictEqual(ctx.normalizeFigRefLabel('Fig. 2.3b'), 'Fig. 2.3b');
+assert.strictEqual(ctx.normalizeFigRefLabel('Fig. 2.3 Map of study area'), 'Fig. 2.3');
+assert.strictEqual(ctx.normalizeFigRefLabel('附图02.0b'), 'Fig. S2.0b');
 
 // 2. mergeCommentsThreeWay must NOT resurrect comment deleted on another tab
 const cConfirmed = { comment_id: 'c1', target_type: 'paragraph', body: 'old', created_at: '2026-01-01T00:00:00Z' };
@@ -1921,6 +1923,24 @@ console.log('NODE_JS_LOGIC_OK');
             self.assertEqual(lvl_by_head["3.1.1 航程要求"], 3)
             self.assertEqual(lvl_by_head["3.1.1.1 备份航段"], 4)
 
+    def test_chapter_figure_caption_anchors_keep_full_number(self):
+        text = (
+            "## Results\n\n"
+            "Fig. 2 Regional map\n\n"
+            "Fig. 2.3 Map of study area\n\n"
+            "Fig. 2.0 Reference map\n\n"
+            "Fig. S2.3b Panel caption\n\n"
+            "Fig. 2.3–2.4 show the samples.\n"
+        )
+        labels = ["Fig. 2", "Fig. 2.3", "Fig. 2.0", "Fig. S2.3b"]
+        sections = sp.compute_document_sections(None, text)
+        payload = sp._serialize_diff_sections(sections, {}, {}, set(labels))
+        self.assertEqual([p["embed_fig"] for p in payload[0]["paragraphs"]], labels + [""])
+        self.assertEqual(sp.parse_figure_label("Fig. 2.0.png")[0], "Fig. 2.0")
+        self.assertEqual(sp.parse_figure_label("图2.3研究区示意.png")[0], "Fig. 2.3")
+        cited, _, _ = sp._extract_cited_figure_refs(["Fig. 2 and Fig. 2.0—2.1"])
+        self.assertEqual(cited, {(2, -1), (2, 0), (2, 1)})
+
     def test_chapter_figure_numbers_toc_skip_and_embedded_emf_graceful(self):
         """Chapter-numbered figures (图3.1 / Fig. 2.3), TOC caption skipping, and safe invalid EMF skipping."""
         self.assertEqual(sp.parse_figure_label("图3.1 航路示意图"), ("Fig. 3.1", (0, (3, 1), "")))
@@ -1957,6 +1977,7 @@ console.log('NODE_JS_LOGIC_OK');
             '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
             '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="media/image1.png"/>'
             '<Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="media/image2.emf"/>'
+            '<Relationship Id="rId3" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="media/image3.png"/>'
             '</Relationships>'
         )
         doc_xml = (
@@ -1968,6 +1989,8 @@ console.log('NODE_JS_LOGIC_OK');
             '<w:p><w:r><w:t>图3.1 航路示意图</w:t></w:r></w:p>'
             '<w:p><w:r><w:drawing><a:blip r:embed="rId2"/></w:drawing></w:r></w:p>'
             '<w:p><w:r><w:t>图3.2 损坏矢量图</w:t></w:r></w:p>'
+            '<w:p><w:r><w:drawing><a:blip r:embed="rId3"/></w:drawing></w:r></w:p>'
+            '<w:p><w:r><w:t>Fig. S2.3b Panel caption</w:t></w:r></w:p>'
             '</w:body></w:document>'
         )
         with tempfile.TemporaryDirectory() as tmp:
@@ -1977,6 +2000,7 @@ console.log('NODE_JS_LOGIC_OK');
                 zf.writestr("word/document.xml", doc_xml)
                 zf.writestr("word/media/image1.png", png_1x1)
                 zf.writestr("word/media/image2.emf", b"NOT_A_VALID_EMF")
+                zf.writestr("word/media/image3.png", png_1x1)
             entry = sp.FileEntry(
                 abs_path=docx,
                 rel_path="figs.docx",
@@ -1990,7 +2014,7 @@ console.log('NODE_JS_LOGIC_OK');
                 is_noise=False,
             )
             figs = sp.embedded_word_figures(entry)
-            self.assertEqual([f.label for f in figs], ["Fig. 3.1"])
+            self.assertEqual([f.label for f in figs], ["Fig. 3.1", "Fig. S2.3b"])
             self.assertEqual(figs[0].format_tag, "Word · PNG")
 
 

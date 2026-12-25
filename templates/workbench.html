@@ -4381,12 +4381,11 @@
         if (!rawToken) return "";
         var s = String(rawToken).trim();
         var isSupp = /(?:^|\b)(?:Supplementary|Supp\.?|附图)/i.test(s);
-        var m = s.match(/([Ss]?\d+(?:\.\d+)?)(?:\s*[（(]?([a-z])(?:\s*([–\-、,])\s*[a-z])*[）)]?)?/i);
+        var m = s.match(/(S?)(\d{1,3})(?:\.(\d{1,3}))?(?!\d|\.\d)(?:\s*[（(]?([a-z])(?![a-z\d])(?:\s*([–\-、,])\s*[a-z](?![a-z\d]))*[）)]?)?/i);
         if (!m) return "";
-        var num = m[1].toUpperCase();
-        if (isSupp && num.charAt(0) !== "S") num = "S" + num;
-        var sub = (m[2] && !m[3]) ? m[2].toLowerCase() : "";
-        return "Fig. " + num + sub;
+        var num = Number(m[2]) + (m[3] === undefined ? "" : "." + Number(m[3]));
+        var panel = (m[4] && !m[5]) ? m[4].toLowerCase() : "";
+        return "Fig. " + (isSupp || m[1] ? "S" : "") + num + panel;
       }
 
       function numericCiteKeys(text) {
@@ -4410,7 +4409,13 @@
         var hasRefs = refIndex && Object.keys(refIndex).length > 0;
         if (!hasFigs && !hasTbls && !hasRefs) return;
 
-        var figRe = /(?:Supplementary\s+)?(?:Figs?\.|Figures?)\s*(S?\d+(?:\.\d+)?)(?:\s*\(?[a-z](?:\s*[–\-,]\s*[a-z])*\)?)?|(?:附图|图)\s*(S?\d+(?:\.\d+)?)(?:\s*[（(]?[a-z](?:\s*[–\-、,]\s*[a-z])*[）)]?)?/gi;
+        var figNumber = "S?\\d{1,3}(?:\\.\\d{1,3})?(?!\\d|\\.\\d)";
+        var figPanel = "(?:\\s*[（(]?[a-z](?![a-z\\d])(?:\\s*[–\\-、,]\\s*[a-z](?![a-z\\d]))*[）)]?)?";
+        var figRef = figNumber + figPanel;
+        var figRe = new RegExp(
+          "((?:(?:Supplementary\\s+)?(?:Figs?\\.|Figures?)|附图|图)\\s*" + figRef +
+          ")(?:\\s*[-–—−]\\s*(" + figRef + "))?", "gi"
+        );
         var tblRe = /(?:Supplementary\s+)?(?:Tables?)\s*(S?\d+)|(?:附表|表)\s*(S?\d+)/gi;
         var citeRe = /\b([A-ZÀ-ÖØ-Þ][A-Za-zÀ-ÖØ-öø-ÿ'\-]{1,28})(?:\s+et\s+al\.|\s+(?:and|&)\s+[A-ZÀ-ÖØ-Þ][A-Za-zÀ-ÖØ-öø-ÿ'\-]{1,28})?,?\s*\(?((?:19|20)\d{2}[a-z]?)\)?|([\u4e00-\u9fff]{2,4})(?:等)?[，,\s]*[（(]?((?:19|20)\d{2}[a-z]?)[）)]?|\[([\d\s,，;；、–—−-]+)\]/g;
 
@@ -4439,7 +4444,8 @@
               var hits = [];
               while ((match = re.exec(val)) !== null) {
                 var hit = matcher(match);
-                if (hit) hits.push(hit);
+                if (Array.isArray(hit)) hits.push.apply(hits, hit);
+                else if (hit) hits.push(hit);
               }
               if (!hits.length) continue;
               var frag = document.createDocumentFragment();
@@ -4464,11 +4470,20 @@
 
         var containers = streamEl.querySelectorAll(".para-body, .compare-col");
         if (hasFigs) {
-          applyRegexPass(containers, figRe, ".is-table-block", function (m) {
-            var norm = normalizeFigRefLabel(m[0]);
-            var resolved = norm && figByLabel[norm] ? norm : (norm ? norm.replace(/[a-z]$/, "") : "");
+          function figureChip(text, start, label) {
+            var resolved = figByLabel[label] ? label : label.replace(/[a-z]$/, "");
             if (!resolved || !figByLabel[resolved]) return null;
-            return { start: m.index, end: m.index + m[0].length, text: m[0], cls: "fig-ref-chip", attr: "data-fig-ref", val: resolved, title: "悬停或点击预览 " + resolved };
+            return { start: start, end: start + text.length, text: text, cls: "fig-ref-chip", attr: "data-fig-ref", val: resolved, title: "悬停或点击预览 " + resolved };
+          }
+          applyRegexPass(containers, figRe, ".is-table-block", function (m) {
+            var label = normalizeFigRefLabel(m[1]);
+            var first = figureChip(m[1], m.index, label);
+            if (!m[2]) return first;
+            var last = figureChip(
+              m[2], m.index + m[0].length - m[2].length,
+              normalizeFigRefLabel((label.indexOf("Fig. S") === 0 ? "附图" : "") + m[2])
+            );
+            return [first, last].filter(Boolean);
           });
         }
         if (hasTbls) {
