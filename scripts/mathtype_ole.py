@@ -782,7 +782,7 @@ class _MtefParser:
                 if etag == 6:
                     if eopts & 0x08:
                         self._skip_nudge()
-                    embells.append(self._u8())
+                    embells.append(self._u8() if self.version >= 5 else self._u16())
                 else:
                     break
             for emb in embells:
@@ -827,7 +827,7 @@ class _MtefParser:
             elif tag == 6:  # standalone EMBELL
                 if opts & 0x08:
                     self._skip_nudge()
-                self._u8()
+                self._u8() if self.version >= 5 else self._u16()
             elif tag == 7:  # RULER
                 self._skip_ruler()
             elif tag == 8:  # FONT_STYLE_DEF (v5) / FONT (v3)

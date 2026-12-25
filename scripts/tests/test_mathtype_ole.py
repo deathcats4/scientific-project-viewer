@@ -375,12 +375,12 @@ class MathTypeOleTests(unittest.TestCase):
             bytes([3, 1, 1, 3, 10])      # MTEF v3 header
             + bytes([10, 1])             # FULL + LINE
             + bytes([3, 14, 0, 0])       # v3 tmFRACT (14), variation=0, tmpl_opts=0
-            + bytes([1]) + m3_char(ord("a")) + bytes([0])
+            + bytes([1]) + m3_char(ord("a"), tag_byte=0x32) + bytes([6, 8, 0, 0]) + bytes([0])  # \tilde{a} with v3 16-bit EMBELL
             + bytes([1]) + m3_char(ord("b")) + bytes([0])
             + bytes([0])                 # END TMPL
             + bytes([0, 0])              # END LINE + END stream
         )
-        self.assertEqual(mto.parse_mtef_to_latex(eq_v3), r"\frac{a}{b}")
+        self.assertEqual(mto.parse_mtef_to_latex(eq_v3), r"\frac{\tilde{a}}{b}")
 
         # 5b. MTEF v5 FUTURE extension record (tag=100) + Euclid Math fonts via FONT_STYLE_DEF + 28-byte EQNOLEFILEHDR unwrap
         euclid_stream = (
