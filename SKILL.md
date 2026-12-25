@@ -3,7 +3,7 @@ name: scientific-project-viewer
 description: "只读审阅科研论文项目，识别 Markdown、LaTeX 与 Word 稿件版本，生成网页对比并查看图件和批注。用户询问哪份是当前稿、最近改了什么、要不要归档，或要求打开审阅看板、比较版本、读取批注或生成脱敏分享稿时使用。不修改论文正文、移动或删除文件。"
 license: MIT
 metadata:
-  version: "1.5.2"
+  version: "1.6.0"
   status: "ready"
 ---
 
