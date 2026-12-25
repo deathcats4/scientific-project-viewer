@@ -15,6 +15,9 @@
 
 > 用 scientific-project-viewer 打开内置合成样例，生成离线审阅网页并打开。把网页存到样例目录之外。
 
+不用命令行也可以启动：双击或拖文件夹到 `scripts/launcher.pyw`（Windows 上可用 `pyw` 关联），
+选中项目目录后直接生成并打开离线审阅网页；`pyw scripts/launcher.pyw DIR` 跳过选择框。
+
 本项目采用 [MIT 许可](LICENSE)。Word 公式转换模块沿用 [PaperDiff 的 MIT 许可](scripts/PAPERDIFF_LICENSE.txt)。
 
 CLI 的 JSON 输出字段、版本标识、隐私范围和退出码见 [CLI JSON 输出约定](CLI_JSON.md)。
