@@ -15,6 +15,7 @@ from itertools import groupby
 import json
 import mimetypes
 import os
+import posixpath
 import re
 import subprocess
 import sys
@@ -448,10 +449,12 @@ def _extract_docx_para_text(
     ns: dict[str, str],
     ole_latex: dict[str, str] | None = None,
     ole_stats: dict[str, int] | None = None,
+    hyperlink_map: dict[str, str] | None = None,
 ) -> str:
-    """Read the final text projection, preserving scientific run and formula structure."""
+    """Read the final text projection, preserving scientific run, formula, hyperlink, and textbox structure."""
     w_ns = f"{{{ns['w']}}}"
     o_ns = "{urn:schemas-microsoft-com:office:office}"
+    mc_ns = "{http://schemas.openxmlformats.org/markup-compatibility/2006}"
     r_id_attrs = (
         "{http://schemas.openxmlformats.org/officeDocument/2006/relationships}id",
         "{http://purl.oclc.org/ooxml/officeDocument/relationships}id",
@@ -465,8 +468,6 @@ def _extract_docx_para_text(
     runs: list[tuple[str, str]] = []
 
     def formula_source(el: ET.Element) -> str:
-        # Unwrap accepted Word revisions embedded inside the formula before
-        # passing it to the converter. Bound recursion for malformed documents.
         def final_nodes(node: ET.Element, depth: int = 0):
             if node.tag in removed or depth >= 64:
                 return
@@ -484,6 +485,36 @@ def _extract_docx_para_text(
     def walk(el: ET.Element, script: str = "", depth: int = 0) -> None:
         if el.tag in removed or depth >= 64:
             return
+        if el.tag == f"{mc_ns}AlternateContent":
+            choice = el.find(f"{mc_ns}Choice")
+            if choice is not None:
+                walk(choice, script, depth + 1)
+                return
+            fallback = el.find(f"{mc_ns}Fallback")
+            if fallback is not None:
+                walk(fallback, script, depth + 1)
+            return
+        if el.tag == f"{w_ns}txbxContent":
+            p_children = [c for c in el if c.tag == f"{w_ns}p"]
+            if p_children:
+                for idx_p, p_child in enumerate(p_children):
+                    before_len = len(runs)
+                    walk(p_child, "", depth + 1)
+                    if idx_p < len(p_children) - 1 and len(runs) > before_len:
+                        runs.append(("", "\n"))
+                return
+        if el.tag == f"{w_ns}hyperlink" and hyperlink_map:
+            rid = next((el.attrib[a] for a in r_id_attrs if a in el.attrib), "")
+            url = hyperlink_map.get(rid, "")
+            if url and re.match(r"^https?://", url, re.I):
+                before_len = len(runs)
+                for child in el:
+                    walk(child, script, depth + 1)
+                link_txt = "".join(val for _, val in runs[before_len:]).strip()
+                del runs[before_len:]
+                if link_txt:
+                    runs.append(("link", f"[{link_txt}]({url})"))
+                return
         if el.tag in (f"{OMML_NAMESPACE}oMath", f"{OMML_NAMESPACE}oMathPara"):
             formula = formula_source(el)
             if formula:
@@ -550,14 +581,30 @@ def _extract_docx_table_md(
     ole_latex: dict[str, str] | None = None,
     ole_stats: dict[str, int] | None = None,
 ) -> str | None:
-    """Convert a Word <w:tbl> into a clean Markdown booktabs table block."""
+    """Convert a Word <w:tbl> into a clean Markdown booktabs table block (honoring gridBefore and gridSpan)."""
+    w_ns = f"{{{ns['w']}}}"
     rows: list[list[str]] = []
     for tr in tbl_el.findall("./w:tr", ns):
         cells: list[str] = []
+        gb_el = tr.find("./w:trPr/w:gridBefore", ns)
+        if gb_el is not None:
+            try:
+                gb_n = max(0, min(int(gb_el.attrib.get(f"{w_ns}val", "0")), 64))
+                cells.extend([""] * gb_n)
+            except ValueError:
+                pass
         for tc in tr.findall("./w:tc", ns):
             p_texts = [_extract_docx_para_text(p, ns, ole_latex=ole_latex, ole_stats=ole_stats) for p in tc.findall(".//w:p", ns)]
             val = " ".join(t for t in p_texts if t).replace("|", r"\|")
             cells.append(val)
+            gs_el = tc.find("./w:tcPr/w:gridSpan", ns)
+            if gs_el is not None:
+                try:
+                    gs_n = max(1, min(int(gs_el.attrib.get(f"{w_ns}val", "1")), 64))
+                    if gs_n > 1:
+                        cells.extend([""] * (gs_n - 1))
+                except ValueError:
+                    pass
         if any(c.strip() for c in cells):
             rows.append(cells)
     if not rows:
@@ -571,6 +618,73 @@ def _extract_docx_table_md(
     for r in norm_rows[1:]:
         lines.append("| " + " | ".join(r) + " |")
     return "\n".join(lines)
+
+
+def _read_docx_hyperlinks(zf: zipfile.ZipFile, rels_member: str) -> dict[str, str]:
+    """Safely read external http/https hyperlink targets from a DOCX .rels part."""
+    if rels_member not in zf.NameToInfo:
+        return {}
+    try:
+        info = zf.getinfo(rels_member)
+        if info.file_size > 512 * 1024:
+            return {}
+        data = zf.read(info)
+        if b"<!DOCTYPE" in data[:1024] or b"<!ENTITY" in data[:1024]:
+            return {}
+        root_r = ET.fromstring(data)
+        out: dict[str, str] = {}
+        for rel in root_r:
+            rid = rel.get("Id") or ""
+            rtype = rel.get("Type") or ""
+            target = (rel.get("Target") or "").strip()
+            mode = (rel.get("TargetMode") or "Internal")
+            if rid and rtype.endswith("/hyperlink") and mode == "External" and re.match(r"^https?://", target, re.I):
+                out[rid] = target
+        return out
+    except (KeyError, ET.ParseError, RuntimeError):
+        return {}
+
+
+def _extract_docx_notes(
+    zf: zipfile.ZipFile,
+    xml_member: str,
+    rels_member: str,
+    item_tag: str,
+    ns: dict[str, str],
+    ole_latex: dict[str, str] | None = None,
+    ole_stats: dict[str, int] | None = None,
+) -> list[str]:
+    """Extract non-separator footnote/endnote entries from word/footnotes.xml or word/endnotes.xml."""
+    if xml_member not in zf.NameToInfo:
+        return []
+    w_ns = f"{{{ns['w']}}}"
+    try:
+        info = zf.getinfo(xml_member)
+        if info.file_size > 2 * 1024 * 1024:
+            return []
+        data = zf.read(info)
+        if b"<!DOCTYPE" in data[:1024] or b"<!ENTITY" in data[:1024]:
+            return []
+        root_n = ET.fromstring(data)
+    except (KeyError, ET.ParseError, RuntimeError):
+        return []
+    links = _read_docx_hyperlinks(zf, rels_member)
+    skip_types = {"separator", "continuationseparator", "continuationnotice"}
+    notes: list[str] = []
+    for node in root_n.findall(f"./w:{item_tag}", ns):
+        ntype = (node.attrib.get(f"{w_ns}type") or "").lower()
+        if ntype in skip_types:
+            continue
+        nid = (node.attrib.get(f"{w_ns}id") or "").strip()
+        p_texts = [
+            _extract_docx_para_text(p, ns, ole_latex=ole_latex, ole_stats=ole_stats, hyperlink_map=links)
+            for p in node.findall(".//w:p", ns)
+        ]
+        joined = " ".join(t for t in p_texts if t).strip()
+        if joined:
+            prefix = f"[{nid}] " if nid and nid not in ("-1", "0") else ""
+            notes.append(f"{prefix}{joined}")
+    return notes
 
 
 def _resolve_docx_document_parts(zf: zipfile.ZipFile) -> tuple[str, str]:
@@ -755,6 +869,8 @@ def extract_docx_text_with_reason(path: Path) -> tuple[str | None, dict[str, Any
             w_ns = f"{{{ns['w']}}}"
             style_levels = _parse_docx_style_levels(zf, ns, w_ns)
             ole_latex = _extract_docx_mathtype_ole_map(zf, rels_member=rels_member) if b"OLEObject" in xml_bytes else {}
+            footnotes = _extract_docx_notes(zf, "word/footnotes.xml", "word/_rels/footnotes.xml.rels", "footnote", ns, ole_latex=ole_latex)
+            endnotes = _extract_docx_notes(zf, "word/endnotes.xml", "word/_rels/endnotes.xml.rels", "endnote", ns, ole_latex=ole_latex)
     except (zipfile.BadZipFile, ET.ParseError, KeyError, RuntimeError):
         return None, {
             "code": "corrupt_or_invalid_docx",
@@ -793,6 +909,7 @@ def extract_docx_text_with_reason(path: Path) -> tuple[str | None, dict[str, Any
                 yield el
 
     disp_eq_re = re.compile(r"^\$([^$\n]+)\$\s*(?:[\(（]\s*([A-Za-z0-9.\-]+)\s*[\)）])?$")
+    eq_tag_only_re = re.compile(r"^\s*[\(（]\s*([A-Za-z0-9.\-]+)\s*[\)）]\s*$")
     ole_stats: dict[str, int] = {}
     for child in blocks_in(body):
         if child.tag == f"{OMML_NAMESPACE}oMathPara":
@@ -831,6 +948,10 @@ def extract_docx_text_with_reason(path: Path) -> tuple[str | None, dict[str, Any
             elif heading_lvl is not None:
                 blocks.append(f"{'#' * (heading_lvl + 2)} {line}")
             else:
+                m_tag_only = eq_tag_only_re.match(line)
+                if m_tag_only and blocks and re.fullmatch(r"\$\$.+?\$\$", blocks[-1], re.DOTALL):
+                    blocks[-1] = f"{blocks[-1]} ({m_tag_only.group(1)})"
+                    continue
                 m_disp = disp_eq_re.match(line.strip())
                 if m_disp:
                     eq_num = f" ({m_disp.group(2)})" if m_disp.group(2) else ""
@@ -841,6 +962,12 @@ def extract_docx_text_with_reason(path: Path) -> tuple[str | None, dict[str, Any
             tbl_md = _extract_docx_table_md(child, ns, ole_latex=ole_latex, ole_stats=ole_stats)
             if tbl_md:
                 blocks.append(tbl_md)
+    if footnotes:
+        blocks.append("## Footnotes")
+        blocks.extend(footnotes)
+    if endnotes:
+        blocks.append("## Endnotes")
+        blocks.extend(endnotes)
     if not blocks:
         return None, {
             "code": "empty_body",
@@ -893,7 +1020,7 @@ def extract_docx_comments_safe(path: Path) -> list[DecisionItem]:
     return items
 
 
-TEX_INCLUDE_RE = re.compile(r"^\s*\\(?:input|include)\{([^{}\n]+)\}\s*$")
+TEX_INCLUDE_RE = re.compile(r"^\s*\\(?:input|include)\{([^{}\n]+)\}\s*(?:%.*)?$")
 
 
 def read_tex_with_includes(
@@ -954,6 +1081,661 @@ def read_tex_with_includes(
                 continue
         out_lines.append(line)
     return "\n".join(out_lines)
+
+
+def _normalize_git_rel(rel_path: str) -> str | None:
+    """Normalize a POSIX git repo path, rejecting absolute or traversal paths."""
+    raw = rel_path.replace("\\", "/").strip()
+    if not raw or raw.startswith("/") or re.match(r"^[A-Za-z]:", raw):
+        return None
+    norm = posixpath.normpath(raw)
+    if norm in ("", ".") or norm == ".." or norm.startswith("../") or norm.startswith("/"):
+        return None
+    return norm
+
+
+def read_git_tex_with_inputs(
+    root: Path,
+    rev: str,
+    rel_path: str,
+    _depth: int = 0,
+    _seen: set[str] | None = None,
+    used_deps: set[str] | None = None,
+    _budget: list[int] | None = None,
+) -> str | None:
+    """Read a .tex manuscript from Git commit `rev` and expand \\input{}/\\include{} from the same commit."""
+    if _depth > 3:
+        return None
+    norm_rel = _normalize_git_rel(rel_path)
+    if norm_rel is None:
+        return None
+    seen = set(_seen or set())
+    if norm_rel in seen:
+        return None
+    seen.add(norm_rel)
+
+    budget = _budget if _budget is not None else [MAX_TEXT_READ_BYTES * 2]
+    if budget[0] <= 0:
+        return None
+
+    raw = run_git_readonly(root, ["show", f"{rev}:{norm_rel}"])
+    if raw is None:
+        return None
+    raw_bytes = len(raw.encode("utf-8", errors="ignore"))
+    if raw_bytes > budget[0]:
+        return None
+    budget[0] -= raw_bytes
+
+    if used_deps is not None:
+        used_deps.add(norm_rel)
+
+    cur_dir = posixpath.dirname(norm_rel)
+    out_lines: list[str] = []
+    for line in raw.splitlines():
+        m = TEX_INCLUDE_RE.match(line)
+        if m:
+            target_raw = m.group(1).strip()
+            candidates = [target_raw] if target_raw.lower().endswith(".tex") else [target_raw + ".tex", target_raw]
+            inlined = False
+            for cand_name in candidates:
+                rel_tries: list[str] = []
+                if cur_dir:
+                    rel_tries.append(posixpath.join(cur_dir, cand_name))
+                rel_tries.append(cand_name)
+                for try_path in rel_tries:
+                    norm_try = _normalize_git_rel(try_path)
+                    if not norm_try or norm_try in seen:
+                        continue
+                    sub = read_git_tex_with_inputs(
+                        root, rev, norm_try,
+                        _depth=_depth + 1, _seen=seen, used_deps=used_deps, _budget=budget,
+                    )
+                    if sub is not None:
+                        out_lines.append("")
+                        out_lines.append(sub)
+                        out_lines.append("")
+                        inlined = True
+                        break
+                if inlined:
+                    break
+            if inlined:
+                continue
+        out_lines.append(line)
+    return "\n".join(out_lines)
+
+
+def _read_tex_braced(s: str, pos: int) -> tuple[str, int] | None:
+    """Read a balanced `{...}` group starting at pos (after skipping whitespace)."""
+    n = len(s)
+    while pos < n and s[pos].isspace():
+        pos += 1
+    if pos >= n or s[pos] != "{":
+        return None
+    depth = 0
+    start = pos + 1
+    i = pos
+    while i < n:
+        ch = s[i]
+        if ch == "\\" and i + 1 < n:
+            i += 2
+            continue
+        if ch == "{":
+            depth += 1
+        elif ch == "}":
+            depth -= 1
+            if depth == 0:
+                return s[start:i], i + 1
+        i += 1
+    return None
+
+
+def _skip_tex_opt_arg(s: str, pos: int) -> int:
+    """Skip optional `[...]` argument starting at pos (after skipping whitespace)."""
+    n = len(s)
+    i = pos
+    while i < n and s[i].isspace():
+        i += 1
+    if i >= n or s[i] != "[":
+        return pos
+    depth = 0
+    while i < n:
+        ch = s[i]
+        if ch == "\\" and i + 1 < n:
+            i += 2
+            continue
+        if ch == "[":
+            depth += 1
+        elif ch == "]":
+            depth -= 1
+            if depth == 0:
+                return i + 1
+        i += 1
+    return pos
+
+
+def strip_tex_comments(text: str) -> str:
+    """Strip unescaped LaTeX `%` comment lines and inline comments while strictly preserving `\\%`."""
+    out_lines: list[str] = []
+    for line in text.splitlines():
+        if re.match(r"^\s*%", line):
+            continue
+        # Find first unescaped `%`
+        cut: int | None = None
+        i = 0
+        n = len(line)
+        while i < n:
+            if line[i] == "\\" and i + 1 < n:
+                i += 2
+                continue
+            if line[i] == "%":
+                cut = i
+                break
+            i += 1
+        if cut is not None:
+            out_lines.append(line[:cut].rstrip(" \t"))
+        else:
+            out_lines.append(line)
+    return "\n".join(out_lines)
+
+
+def _extract_tex_command_arg(text: str, cmd_name: str, skip_opt: bool = True) -> str | None:
+    """Extract the first braced argument of `\\<cmd_name>[opt]{arg}`."""
+    m = re.search(rf"\\{re.escape(cmd_name)}\b", text)
+    if not m:
+        return None
+    pos = _skip_tex_opt_arg(text, m.end()) if skip_opt else m.end()
+    grp = _read_tex_braced(text, pos)
+    return grp[0] if grp else None
+
+
+def _replace_tex_unary_macro(text: str, names: tuple[str, ...], fn) -> str:
+    """Replace `\\macro{arg}` (balanced braces, optional `[...]` skipped) using `fn(name, arg)`."""
+    pat = re.compile(r"\\(" + "|".join(re.escape(n) for n in names) + r")\b")
+    for _ in range(4):
+        changed = False
+        out: list[str] = []
+        pos = 0
+        while True:
+            m = pat.search(text, pos)
+            if not m:
+                out.append(text[pos:])
+                break
+            name = m.group(1)
+            arg_pos = _skip_tex_opt_arg(text, m.end())
+            grp = _read_tex_braced(text, arg_pos)
+            if grp is None:
+                out.append(text[pos:m.end()])
+                pos = m.end()
+                continue
+            arg, end_pos = grp
+            out.append(text[pos:m.start()])
+            out.append(fn(name, arg))
+            pos = end_pos
+            changed = True
+        text = "".join(out)
+        if not changed:
+            break
+    return text
+
+
+def _replace_tex_binary_macro(text: str, names: tuple[str, ...], fn) -> str:
+    """Replace `\\macro{arg1}{arg2}` (balanced braces) using `fn(name, arg1, arg2)`."""
+    pat = re.compile(r"\\(" + "|".join(re.escape(n) for n in names) + r")\b")
+    for _ in range(4):
+        changed = False
+        out: list[str] = []
+        pos = 0
+        while True:
+            m = pat.search(text, pos)
+            if not m:
+                out.append(text[pos:])
+                break
+            name = m.group(1)
+            arg_pos = _skip_tex_opt_arg(text, m.end())
+            g1 = _read_tex_braced(text, arg_pos)
+            if g1 is None:
+                out.append(text[pos:m.end()])
+                pos = m.end()
+                continue
+            g2 = _read_tex_braced(text, g1[1])
+            if g2 is None:
+                out.append(text[pos:m.end()])
+                pos = m.end()
+                continue
+            out.append(text[pos:m.start()])
+            out.append(fn(name, g1[0], g2[0]))
+            pos = g2[1]
+            changed = True
+        text = "".join(out)
+        if not changed:
+            break
+    return text
+
+
+def _clean_tex_prose_segment(seg: str) -> str:
+    """Clean common LaTeX prose macros strictly outside math/code blocks."""
+    # Remove formatting / layout commands without content
+    seg = re.sub(r"\\(?:label|vspace|hspace|vskip|hskip|kern)\*?(?:\{[^}]*\})?", "", seg)
+    seg = re.sub(r"\\(?:centering|raggedright|raggedleft|noindent|FloatBarrier|clearpage|newpage|pagebreak|maketitle|tableofcontents|listoffigures|listoftables|linenumbers|small|footnotesize|scriptsize|normalsize|large|Large|LARGE|arraybackslash|protect)\b", "", seg)
+    seg = re.sub(r"\\(?:thispagestyle|pagestyle|bibliographystyle|bibliography|printbibliography|graphicspath|DeclareTableAsset)(?:\[[^\]]*\])?(?:\{[^{}]*\})?", "", seg)
+    # 2-arg macros
+    seg = _replace_tex_binary_macro(seg, ("textcolor", "href"), lambda n, a, b: b)
+    seg = _replace_tex_binary_macro(seg, ("colorbox",), lambda n, a, b: b)
+    # Citations (handle optional [pre][post] arguments)
+    def _cite_repl(name: str, arg: str) -> str:
+        return f"[{arg.strip()}]"
+    for _ in range(2):
+        seg = re.sub(r"\\cite[a-zA-Z]*\*?(?:\[[^\]]*\]){0,2}\{([^{}]+)\}", lambda m: f"[{m.group(1).strip()}]", seg)
+    seg = _replace_tex_unary_macro(seg, ("eqref",), lambda n, a: f"({a.strip()})")
+    seg = _replace_tex_unary_macro(seg, ("ref", "autoref", "cref", "Cref", "pageref"), lambda n, a: f"[{a.strip()}]")
+    seg = _replace_tex_unary_macro(seg, ("textbf", "mathbf"), lambda n, a: f"**{a.strip()}**" if a.strip() else "")
+    seg = _replace_tex_unary_macro(seg, ("textit", "emph"), lambda n, a: f"*{a.strip()}*" if a.strip() else "")
+    seg = _replace_tex_unary_macro(seg, ("textnormal", "textrm", "textsf", "textup", "textsc", "text"), lambda n, a: a)
+    seg = _replace_tex_unary_macro(seg, ("texttt", "url"), lambda n, a: f"`{a.strip()}`" if "`" not in a else a.strip())
+    seg = _replace_tex_unary_macro(seg, ("footnote",), lambda n, a: (" (" + re.sub(r"\s+", " ", a).strip() + ")") if a.strip() else "")
+    # Non-breaking space ~ -> space (outside math)
+    seg = re.sub(r"(?<!\\)~", " ", seg)
+    # Common escaped punctuation outside math (keep \$ escaped so inline math regex stays safe)
+    seg = seg.replace(r"\%", "%").replace(r"\&", "&").replace(r"\_", "_").replace(r"\#", "#")
+    seg = seg.replace(r"\textdegree", "°").replace(r"\textendash", "–").replace(r"\textemdash", "—")
+    seg = seg.replace(r"``", "“").replace(r"''", "”")
+    seg = re.sub(r"\\par\b", "\n\n", seg)
+    return seg
+
+
+def _clean_tex_inline_macros(text: str) -> str:
+    """Apply `_clean_tex_prose_segment` while strictly preserving $$...$$, $...$, and fenced code blocks."""
+    token_re = re.compile(r"```.*?```|\$\$.*?\$\$|(?<![\\$])\$(?!\$)(?:\\[^\r\n]|[^\\$\r\n])+?\$(?!\$)", re.DOTALL)
+    slots: list[str] = []
+
+    def _stash(m: re.Match[str]) -> str:
+        idx = len(slots)
+        slots.append(m.group(0))
+        return f"\x00TEXM{idx}\x00"
+
+    stashed = token_re.sub(_stash, text)
+    cleaned = _clean_tex_prose_segment(stashed)
+    for idx, val in enumerate(slots):
+        cleaned = cleaned.replace(f"\x00TEXM{idx}\x00", val)
+    return cleaned
+
+
+def _split_tex_balanced(text: str, sep: str) -> list[str]:
+    """Split `text` on unescaped `sep` outside `{...}` braces and inline `$...$` math."""
+    items: list[str] = []
+    buf: list[str] = []
+    depth = 0
+    in_math = False
+    i = 0
+    n = len(text)
+    slen = len(sep)
+    while i < n:
+        ch = text[i]
+        if ch == "\\" and i + 1 < n:
+            if sep == "\\\\" and depth == 0 and not in_math and text.startswith("\\\\", i):
+                items.append("".join(buf))
+                buf = []
+                i += 2
+                # Skip optional row spacing like [2mm]
+                i = _skip_tex_opt_arg(text, i)
+                continue
+            buf.append(text[i:i + 2])
+            i += 2
+            continue
+        if ch == "$":
+            in_math = not in_math
+            buf.append(ch)
+            i += 1
+            continue
+        if ch == "{":
+            depth += 1
+            buf.append(ch)
+            i += 1
+            continue
+        if ch == "}":
+            depth = max(0, depth - 1)
+            buf.append(ch)
+            i += 1
+            continue
+        if sep != "\\\\" and depth == 0 and not in_math and text.startswith(sep, i):
+            items.append("".join(buf))
+            buf = []
+            i += slen
+            continue
+        buf.append(ch)
+        i += 1
+    items.append("".join(buf))
+    return items
+
+
+def _clean_tex_table_cell(raw_cell: str) -> list[str]:
+    """Clean one tabular cell, expanding `\\multicolumn{n}{spec}{content}` into `n` cells."""
+    s = raw_cell.strip()
+    m_mc = re.match(r"^\\multicolumn\{(\d+)\}\s*", s)
+    if m_mc:
+        span = max(1, min(int(m_mc.group(1)), 12))
+        pos = _read_tex_braced(s, m_mc.end())
+        if pos is not None:
+            content_grp = _read_tex_braced(s, pos[1])
+            if content_grp is not None:
+                inner_cells = _clean_tex_table_cell(content_grp[0])
+                return [inner_cells[0]] + [""] * (span - 1)
+    # Unwrap \multirow[vpos]{n}[fixup]{width}[vmove]{content}
+    m_mr = re.match(r"^\\multirow\b", s)
+    if m_mr:
+        p = _skip_tex_opt_arg(s, m_mr.end())
+        g_num = _read_tex_braced(s, p)
+        if g_num:
+            p = _skip_tex_opt_arg(s, g_num[1])
+            g_w = _read_tex_braced(s, p)
+            if g_w:
+                p = _skip_tex_opt_arg(s, g_w[1])
+                g_c = _read_tex_braced(s, p)
+                if g_c:
+                    s = g_c[0].strip()
+    s = re.sub(r"\\(?:rule)(?:\[[^\]]*\])?\{[^{}]*\}\{[^{}]*\}", "", s)
+    s = re.sub(r"\\boldmath\b", "", s)
+    s = _clean_tex_inline_macros(s)
+    s = re.sub(r"\s+", " ", s).strip()
+    s = re.sub(r"(?<!\\)\|", r"\\|", s)
+    return [s]
+
+
+def _convert_tex_tabular_to_md(tabular_body: str) -> str:
+    """Convert the inner body of a LaTeX `tabular` environment into a Markdown pipe table."""
+    # Remove rule commands before splitting rows
+    cleaned = re.sub(r"\\(?:toprule|midrule|bottomrule|hline|addlinespace)(?:\[[^\]]*\])?", "", tabular_body)
+    cleaned = re.sub(r"\\specialrule\{[^{}]*\}\{[^{}]*\}\{[^{}]*\}", "", cleaned)
+    cleaned = re.sub(r"\\cmidrule(?:\([^)]*\))?\{[^}]*\}", "", cleaned)
+    cleaned = re.sub(r"\\cline\{[^}]*\}", "", cleaned)
+    raw_rows = _split_tex_balanced(cleaned, "\\\\")
+    rows: list[list[str]] = []
+    for rr in raw_rows:
+        rr_s = rr.strip()
+        if not rr_s:
+            continue
+        raw_cells = _split_tex_balanced(rr_s, "&")
+        expanded: list[str] = []
+        for rc in raw_cells:
+            expanded.extend(_clean_tex_table_cell(rc))
+        if any(c.strip() for c in expanded):
+            rows.append(expanded)
+    if not rows:
+        return ""
+    ncols = max(len(r) for r in rows)
+    padded = [r + [""] * (ncols - len(r)) for r in rows]
+    header = padded[0]
+    sep = ["---"] * ncols
+    lines = [
+        "| " + " | ".join(header) + " |",
+        "| " + " | ".join(sep) + " |",
+    ]
+    for r in padded[1:]:
+        lines.append("| " + " | ".join(r) + " |")
+    return "\n".join(lines)
+
+
+def _extract_tabular_block(body: str) -> str | None:
+    """Find the first `\\begin{tabular[*]}` ... `\\end{tabular[*]}` inside `body`, skipping its spec args."""
+    m = re.search(r"\\begin\{(tabular\*?)\}", body)
+    if not m:
+        return None
+    env = m.group(1)
+    pos = m.end()
+    if env == "tabular*":
+        g_w = _read_tex_braced(body, pos)
+        if g_w:
+            pos = g_w[1]
+    pos = _skip_tex_opt_arg(body, pos)
+    g_spec = _read_tex_braced(body, pos)
+    if g_spec:
+        pos = g_spec[1]
+    end_m = re.search(rf"\\end\{{{re.escape(env)}\}}", body[pos:])
+    if not end_m:
+        return None
+    inner = body[pos:pos + end_m.start()]
+    return _convert_tex_tabular_to_md(inner)
+
+
+def _clean_tex_display_math(text: str) -> str:
+    """Normalize LaTeX display math environments and `\\[...\\]` into standalone `$$ ... $$` blocks."""
+    def _format_eq(env: str, raw_body: str) -> str:
+        body = raw_body.strip()
+        tag_val = ""
+        m_tag = re.search(r"\\tag\*?\{([^{}]+)\}", body)
+        if m_tag:
+            tag_val = m_tag.group(1).strip()
+        body = re.sub(r"\\label\{[^{}]*\}", "", body)
+        body = re.sub(r"\\(?:nonumber|notag)\b", "", body)
+        body = re.sub(r"\\tag\*?\{[^{}]*\}", "", body)
+        body = _replace_tex_binary_macro(body, ("textcolor",), lambda n, a, b: b)
+        body = re.sub(r"\\\\\[[^\]]*\]", r"\\\\", body)
+        body = body.strip()
+        if not body:
+            return ""
+        base_env = env.rstrip("*")
+        if base_env in ("align", "gather", "multline", "eqnarray") and not re.search(r"\\begin\{(?:aligned|gathered|split)\}", body):
+            inner_env = "gathered" if base_env in ("gather", "multline") else "aligned"
+            if "\\\\" in body or "&" in body:
+                body = f"\\begin{{{inner_env}}}\n{body}\n\\end{{{inner_env}}}"
+        suffix = f" ({tag_val})" if tag_val and re.fullmatch(r"[A-Za-z0-9.\-]+", tag_val) else ""
+        return f"\n\n$$\n{body}\n$${suffix}\n\n"
+
+    env_pat = re.compile(
+        r"\\begin\{(equation\*?|align\*?|gather\*?|multline\*?|eqnarray\*?)\}(.*?)\\end\{\1\}",
+        re.DOTALL,
+    )
+    text = env_pat.sub(lambda m: _format_eq(m.group(1), m.group(2)), text)
+    text = re.sub(r"\\\[(.*?)\\\]", lambda m: _format_eq("equation*", m.group(1)), text, flags=re.DOTALL)
+    return text
+
+
+def _clean_tex_tables(text: str) -> str:
+    """Convert `\\begin{table}` and standalone `\\begin{tabular}` environments into Markdown pipe tables."""
+    tbl_idx = 0
+    table_re = re.compile(r"\\begin\{(table\*?)\}(?:(?!\\begin\{table\*?\}).)*?\\end\{\1\}", re.DOTALL)
+
+    def _repl_table(m: re.Match[str]) -> str:
+        nonlocal tbl_idx
+        tbl_idx += 1
+        block = m.group(0)
+        cap_raw = _extract_tex_command_arg(block, "caption", skip_opt=True)
+        cap_clean = re.sub(r"\s+", " ", _clean_tex_inline_macros(cap_raw or "")).strip()
+        md_tbl = _extract_tabular_block(block)
+        if not md_tbl:
+            return f"\n\nTable {tbl_idx}. {cap_clean}\n\n" if cap_clean else ""
+        parts: list[str] = []
+        if cap_clean:
+            parts.append(f"Table {tbl_idx}. {cap_clean}")
+        parts.append(md_tbl)
+        return "\n\n" + "\n\n".join(parts) + "\n\n"
+
+    text = table_re.sub(_repl_table, text)
+
+    # Also convert any standalone tabular outside \begin{table}
+    search_pos = 0
+    while True:
+        m = re.search(r"\\begin\{(tabular\*?)\}", text[search_pos:])
+        if not m:
+            break
+        start_abs = search_pos + m.start()
+        env = m.group(1)
+        pos = search_pos + m.end()
+        if env == "tabular*":
+            g_w = _read_tex_braced(text, pos)
+            if g_w:
+                pos = g_w[1]
+        pos = _skip_tex_opt_arg(text, pos)
+        g_spec = _read_tex_braced(text, pos)
+        if g_spec:
+            pos = g_spec[1]
+        end_m = re.search(rf"\\end\{{{re.escape(env)}\}}", text[pos:])
+        if not end_m:
+            search_pos = pos
+            continue
+        end_abs = pos + end_m.end()
+        inner = text[pos:pos + end_m.start()]
+        md_tbl = _convert_tex_tabular_to_md(inner)
+        if not md_tbl:
+            search_pos = end_abs
+            continue
+        repl = f"\n\n{md_tbl}\n\n"
+        text = text[:start_abs] + repl + text[end_abs:]
+        search_pos = start_abs + len(repl)
+    return text
+
+
+_TEX_FIG_ENV_RE = re.compile(r"\\begin\{(figure\*?)\}(?:(?!\\begin\{figure\*?\}).)*?\\end\{\1\}", re.DOTALL)
+_TEX_INCLUDEGRAPHICS_RE = re.compile(r"\\includegraphics(?:\[[^\]]*\])?\{([^{}\n]+)\}")
+
+
+def _clean_tex_figures(text: str) -> str:
+    """Replace `\\begin{figure}...\\end{figure}` raw TeX with clean `Fig. N. <caption>` paragraphs."""
+    fig_idx = 0
+
+    def _repl_fig(m: re.Match[str]) -> str:
+        nonlocal fig_idx
+        block = m.group(0)
+        cap_raw = _extract_tex_command_arg(block, "caption", skip_opt=True)
+        has_img = bool(_TEX_INCLUDEGRAPHICS_RE.search(block))
+        if not has_img and not cap_raw:
+            return ""
+        fig_idx += 1
+        cap_clean = re.sub(r"\s+", " ", _clean_tex_inline_macros(cap_raw or "")).strip()
+        if cap_clean:
+            return f"\n\nFig. {fig_idx}. {cap_clean}\n\n"
+        return f"\n\nFig. {fig_idx}.\n\n"
+
+    text = _TEX_FIG_ENV_RE.sub(_repl_fig, text)
+    # Clean any stray orphaned \begin{figure} (e.g. from commented-out \end{figure})
+    text = re.sub(r"^\s*\\(?:begin|end)\{figure\*?\}(?:\[[^\]]*\])?\s*$", "", text, flags=re.MULTILINE)
+    # Clean standalone \includegraphics outside figure environments
+    text = _TEX_INCLUDEGRAPHICS_RE.sub("", text)
+    return text
+
+
+def _parse_tex_graphicspath(text: str) -> list[str]:
+    dirs: list[str] = []
+    for m in re.finditer(r"\\graphicspath\b", text):
+        grp = _read_tex_braced(text, m.end())
+        if not grp:
+            continue
+        for dm in re.finditer(r"\{([^{}]+)\}", grp[0]):
+            d = dm.group(1).strip().strip("/")
+            if d and d not in dirs:
+                dirs.append(d)
+    return dirs
+
+
+def _resolve_tex_image_path(root: Path, tex_dir: Path, graphics_paths: list[str], raw_target: str) -> Path | None:
+    tgt = raw_target.strip().replace("\\", "/")
+    if tgt.startswith("./"):
+        tgt = tgt[2:]
+    if not tgt:
+        return None
+    has_ext = Path(tgt).suffix.lower() in IMAGE_EXTS
+    name_cands = [tgt] if has_ext else [tgt + ext for ext in (".png", ".jpg", ".jpeg", ".webp", ".svg", ".tif", ".tiff", ".pdf")] + [tgt]
+    search_bases: list[Path] = [tex_dir]
+    for gp in graphics_paths:
+        search_bases.append(tex_dir / gp)
+        search_bases.append(root / gp)
+    search_bases.append(root)
+    for base in search_bases:
+        for nc in name_cands:
+            cand = base / nc
+            if is_path_within(cand, root) and cand.is_file() and cand.suffix.lower() in IMAGE_EXTS:
+                return cand.resolve()
+    return None
+
+
+def discover_tex_figures(root: Path, tex_entry: FileEntry, raw_tex: str) -> list[FigureItem]:
+    """Discover real image files referenced by `\\includegraphics` inside active (uncommented) LaTeX figures."""
+    stripped = strip_tex_comments(raw_tex)
+    if r"\begin{document}" in stripped:
+        preamble, _, body_and_end = stripped.partition(r"\begin{document}")
+        graphics_paths = _parse_tex_graphicspath(preamble) + _parse_tex_graphicspath(body_and_end)
+        body = body_and_end.split(r"\end{document}", 1)[0]
+    else:
+        graphics_paths = _parse_tex_graphicspath(stripped)
+        body = stripped
+
+    root_resolved = root.resolve()
+    tex_dir = tex_entry.abs_path.parent
+    discovered: list[FigureItem] = []
+    fig_idx = 0
+
+    for m in _TEX_FIG_ENV_RE.finditer(body):
+        block = m.group(0)
+        cap_raw = _extract_tex_command_arg(block, "caption", skip_opt=True)
+        img_targets = [im.group(1).strip() for im in _TEX_INCLUDEGRAPHICS_RE.finditer(block)]
+        if not img_targets and not cap_raw:
+            continue
+        fig_idx += 1
+        cap_clean = re.sub(r"\s+", " ", _clean_tex_inline_macros(cap_raw or "")).strip()
+        resolved_paths: list[Path] = []
+        seen_paths: set[Path] = set()
+        for tgt in img_targets:
+            rp = _resolve_tex_image_path(root_resolved, tex_dir, graphics_paths, tgt)
+            if rp and rp not in seen_paths:
+                seen_paths.add(rp)
+                resolved_paths.append(rp)
+        for p_idx, rp in enumerate(resolved_paths):
+            try:
+                rel = rp.relative_to(root_resolved).as_posix()
+                st = rp.stat()
+            except (ValueError, OSError):
+                continue
+            ext = rp.suffix.lower()
+            panel = chr(ord("a") + p_idx) if len(resolved_paths) > 1 and p_idx < 26 else ""
+            label = f"Fig. {fig_idx}{panel}"
+            sort_key = (0, (fig_idx, 0), panel)
+            discovered.append(
+                FigureItem(
+                    label=label,
+                    sort_key=sort_key,
+                    rel_path=rel,
+                    abs_path=rp,
+                    size=st.st_size,
+                    mtime=st.st_mtime,
+                    previewable=(ext != ".pdf" and st.st_size <= MAX_PREVIEW_IMAGE_BYTES),
+                    format_tag=ext.lstrip(".").upper(),
+                    caption_text=cap_clean,
+                )
+            )
+    return discovered
+
+
+def clean_tex_source(raw_tex: str) -> str:
+    """Clean raw (optionally \\input-expanded) LaTeX into structured Markdown-like text for reading and diffing."""
+    text = strip_tex_comments(raw_tex)
+    title_line = ""
+    if r"\begin{document}" in text:
+        preamble, _, body = text.partition(r"\begin{document}")
+        raw_title = _extract_tex_command_arg(preamble, "title", skip_opt=True)
+        if raw_title:
+            cleaned_t = re.sub(r"\\thanks\{[^{}]*\}", "", raw_title)
+            cleaned_t = cleaned_t.replace("\\\\", " ")
+            cleaned_t = re.sub(r"\s+", " ", _clean_tex_inline_macros(cleaned_t)).strip()
+            if cleaned_t:
+                title_line = f"# {cleaned_t}\n\n"
+        text = body
+    if r"\end{document}" in text:
+        text = text.split(r"\end{document}", 1)[0]
+
+    # Normalize \section[short]{Long}\label{...} headings cleanly
+    text = re.sub(
+        r"^(\\(?:chapter|(?:sub)*section|paragraph)\*?)\[[^\]]*\]\{",
+        r"\1{",
+        text,
+        flags=re.MULTILINE,
+    )
+    text = _clean_tex_display_math(text)
+    text = _clean_tex_tables(text)
+    text = _clean_tex_figures(text)
+    text = _clean_tex_inline_macros(text)
+    # Collapse excessive blank lines
+    text = re.sub(r"\n{3,}", "\n\n", text).strip()
+    return title_line + text
 
 
 def read_manuscript_text_with_reason(
@@ -1085,6 +1867,32 @@ def strip_md_inline(text: str) -> str:
     text = re.sub(r"\*([^*\s][^*]*?)\*", r"\1", text)
     text = re.sub(r"\[([^\]]+)\]\([^)]+\)", r"\1", text)
     return re.sub(r"\s+", " ", text).strip()
+
+
+_PANDOC_ATTR_RE = re.compile(r"\s*\{(?:[.#][A-Za-z0-9_:\-]+)(?:\s+[^{}\n]*)?\}")
+
+
+def clean_md_for_review(text: str) -> str:
+    """Strip HTML comments, Pandoc/Manubot attribute blocks, and normalize LaTeX display math outside fenced code blocks."""
+    fence_re = re.compile(r"(```.*?```|~~~.*?~~~)", re.DOTALL)
+    parts = fence_re.split(text)
+    out: list[str] = []
+    for idx, seg in enumerate(parts):
+        if idx % 2 == 1:
+            out.append(seg)
+            continue
+        seg = re.sub(r"<!--.*?-->", "", seg, flags=re.DOTALL)
+        seg = _clean_tex_display_math(seg)
+        math_slots: list[str] = []
+        def _stash_m(m: re.Match[str]) -> str:
+            math_slots.append(m.group(0))
+            return f"\x00MDM{len(math_slots) - 1}\x00"
+        seg = re.sub(r"\$\$.*?\$\$|(?<![\\$])\$(?!\$)(?:\\[^\r\n]|[^\\$\r\n])+?\$(?!\$)", _stash_m, seg, flags=re.DOTALL)
+        seg = _PANDOC_ATTR_RE.sub("", seg)
+        for mi, mv in enumerate(math_slots):
+            seg = seg.replace(f"\x00MDM{mi}\x00", mv)
+        out.append(seg)
+    return "".join(out)
 
 
 def clean_md_source(text: str) -> str:
@@ -1390,8 +2198,14 @@ def parse_writing_metadata(root: Path) -> dict[str, Any]:
             re.DOTALL | re.IGNORECASE,
         )
         if m_open:
-            for line in m_open.group(1).splitlines():
-                m_item = re.match(r"^\s*(?:\d+\.|[-*]\s*(?:\[\s*\])?)\s+(.+)$", line)
+            decision_lines = m_open.group(1).splitlines()
+            item_pat = re.compile(r"^\s*(?:\d+\.|[-*]\s*(?:\[\s*\])?)\s+(.+)$")
+        else:
+            decision_lines = handoff_text.splitlines()
+            item_pat = re.compile(r"^\s*[-*]\s*\[\s*\]\s+(.+)$")
+        if True:
+            for line in decision_lines:
+                m_item = item_pat.match(line)
                 if not m_item:
                     continue
                 raw = m_item.group(1).strip()
@@ -1915,8 +2729,20 @@ def embedded_word_figures(entry: FileEntry) -> list[FigureItem]:
                 info = z.getinfo(member)
                 is_emf = target.lower().endswith(".emf")
                 if not is_emf and info.file_size > min(MAX_PREVIEW_IMAGE_BYTES, budget):
+                    ext_upper = "PNG" if target.lower().endswith(".png") else "JPEG"
+                    note = ">8MB" if info.file_size > MAX_PREVIEW_IMAGE_BYTES else "超预算"
+                    items[label] = FigureItem(
+                        label, key, entry.rel_path + "!/" + member, entry.abs_path,
+                        info.file_size, entry.mtime, False, f"Word · {ext_upper} ({note})",
+                        "", "", embedded=True, caption_text=title.strip(),
+                    )
                     continue
                 if is_emf and info.file_size > 20 * 1024 * 1024:
+                    items[label] = FigureItem(
+                        label, key, entry.rel_path + "!/" + member, entry.abs_path,
+                        info.file_size, entry.mtime, False, "Word · EMF (>20MB)",
+                        "", "", embedded=True, caption_text=title.strip(),
+                    )
                     continue
                 raw = z.read(info)
                 fmt_tag = ""
@@ -1930,6 +2756,12 @@ def embedded_word_figures(entry: FileEntry) -> list[FigureItem]:
                             im.save(buf, format="PNG")
                             raw = buf.getvalue()
                         if len(raw) > min(MAX_PREVIEW_IMAGE_BYTES, budget):
+                            note = ">8MB" if len(raw) > MAX_PREVIEW_IMAGE_BYTES else "超预算"
+                            items[label] = FigureItem(
+                                label, key, entry.rel_path + "!/" + member, entry.abs_path,
+                                len(raw), entry.mtime, False, f"Word · EMF→PNG ({note})",
+                                "", "", embedded=True, caption_text=title.strip(),
+                            )
                             continue
                         mime = "png"
                         fmt_tag = "Word · EMF→PNG"
@@ -1961,6 +2793,8 @@ def collect_figures(
     skip_image_embed: bool = False,
     strict_fig_dir: bool = False,
     embedded: list[FigureItem] | None = None,
+    tex_figures: list[FigureItem] | None = None,
+    has_non_docx_active: bool = False,
 ) -> tuple[list[FigureItem], dict[str, Any]]:
     fig_dir = meta.get("figure_dir")
     cands: list[FileEntry] = []
@@ -1976,7 +2810,7 @@ def collect_figures(
                 cands.append(e)
         explicit_dir_used = bool(cands) or strict_fig_dir
 
-    if not cands and not strict_fig_dir and not embedded:
+    if not cands and not strict_fig_dir and (not embedded or has_non_docx_active):
         for e in entries:
             if e.ext not in IMAGE_EXTS:
                 continue
@@ -2003,10 +2837,6 @@ def collect_figures(
                 found_main_nums.add(sort_key[1])
             elif sort_key[0] == 1:
                 found_supp_nums.add(sort_key[1])
-            if cited_nums and sort_key[0] == 0 and sort_key[1] not in cited_nums:
-                continue
-            if cited_supp and sort_key[0] == 1 and sort_key[1] not in cited_supp:
-                continue
         elif explicit_dir_used:
             # Preserve unnumbered figures inside explicit figure directory (e.g. workflow.png)
             label = e.stem[:28]
@@ -2030,10 +2860,25 @@ def collect_figures(
             best_by_label[label] = (prio, item)
 
     result = [v[1] for v in best_by_label.values()]
+    existing_labels = {item.label for item in result}
+    existing_rels = {item.rel_path for item in result}
+    for item in (tex_figures or []):
+        if item.label in existing_labels or item.rel_path in existing_rels:
+            continue
+        found_labels.add(item.label)
+        if item.sort_key[2]:
+            found_panel_bases.add(f"Fig. {'S' if item.sort_key[0] == 1 else ''}{_fmt_fig_num(item.sort_key[1])}")
+        (found_supp_nums if item.sort_key[0] else found_main_nums).add(item.sort_key[1])
+        result.append(item)
+        existing_labels.add(item.label)
+        existing_rels.add(item.rel_path)
     for item in embedded or []:
+        if item.label in existing_labels:
+            continue
         found_labels.add(item.label)
         (found_supp_nums if item.sort_key[0] else found_main_nums).add(item.sort_key[1])
         result.append(item)
+        existing_labels.add(item.label)
     result.sort(key=lambda x: x.sort_key)
     for item in result:
         if item.embedded:
@@ -2760,6 +3605,7 @@ def build_manuscript_diffs(
     explicit_baseline: bool = False,
     read_warnings: list[str] | None = None,
     file_status: list[dict[str, Any]] | None = None,
+    has_git: bool = False,
 ) -> list[ManuscriptDiff]:
     dirty_paths = {rel for _, rel in git_changes}
     results: list[ManuscriptDiff] = []
@@ -2770,8 +3616,9 @@ def build_manuscript_diffs(
         curr_text: str,
         primary: ManuscriptDiff,
     ) -> list[CompareBaseline]:
+        m_git = re.search(r"Git ([0-9a-f]{7,})", primary.pair_label)
         base_label = (
-            "上次保存"
+            (f"Git {m_git.group(1)}" if m_git else "上次保存")
             if primary.source_kind == "workspace"
             else (
                 f"v{prev_by_lang[lang].version}"
@@ -2807,9 +3654,10 @@ def build_manuscript_diffs(
             if cand.rel_path in seen_rels:
                 continue
             seen_rels.add(cand.rel_path)
-            cand_text = read_manuscript_text(root, cand.abs_path)
-            if not cand_text:
+            cand_raw = read_manuscript_text(root, cand.abs_path)
+            if not cand_raw:
                 continue
+            cand_text = clean_tex_source(cand_raw) if cand.ext == ".tex" else (clean_md_for_review(cand_raw) if cand.ext == ".md" else cand_raw)
             cand_secs = compute_document_sections(cand_text, curr_text)
             if cand.version is not None and curr.version is not None:
                 lbl = f"v{cand.version}"
@@ -2838,8 +3686,9 @@ def build_manuscript_diffs(
         if lang not in active:
             continue
         curr = active[lang]
-        curr_text = read_manuscript_text(root, curr.abs_path)
-        if curr_text is None:
+        curr_deps: set[str] = set()
+        curr_raw = read_manuscript_text(root, curr.abs_path, used_deps=curr_deps if curr.ext == ".tex" else None)
+        if curr_raw is None:
             curr_fail = diagnose_manuscript_read_failure(root, curr.abs_path)
             reason_txt = curr_fail["reason"]
             next_step = curr_fail["next_step"]
@@ -2868,12 +3717,25 @@ def build_manuscript_diffs(
                 )
             )
             continue
+        curr_norm = curr_raw.replace("\r\n", "\n").replace("\r", "\n")
+        if curr.ext == ".tex":
+            curr_text = clean_tex_source(curr_raw)
+        elif curr.ext == ".md":
+            curr_text = clean_md_for_review(curr_raw)
+        else:
+            curr_text = curr_raw
         chash = short_hash(curr_text)
 
         primary: ManuscriptDiff | None = None
-        if not explicit_baseline and curr.rel_path in dirty_paths and curr.ext != ".docx":
-            head_text = run_git_readonly(root, ["show", f"HEAD:{curr.rel_path}"])
-            if head_text is not None and head_text != curr_text:
+        is_curr_dirty = (curr.rel_path in dirty_paths) or bool(curr_deps & dirty_paths)
+        if not explicit_baseline and is_curr_dirty and curr.ext != ".docx":
+            head_raw = (
+                read_git_tex_with_inputs(root, "HEAD", curr.rel_path)
+                if curr.ext == ".tex"
+                else run_git_readonly(root, ["show", f"HEAD:{curr.rel_path}"])
+            )
+            if head_raw is not None and head_raw.replace("\r\n", "\n").replace("\r", "\n") != curr_norm:
+                head_text = clean_tex_source(head_raw) if curr.ext == ".tex" else (clean_md_for_review(head_raw) if curr.ext == ".md" else head_raw)
                 secs = compute_document_sections(head_text, curr_text)
                 primary = ManuscriptDiff(
                     lang=lang,
@@ -2890,8 +3752,8 @@ def build_manuscript_diffs(
         if primary is None:
             prev = prev_by_lang.get(lang)
             if prev is not None:
-                prev_text = read_manuscript_text(root, prev.abs_path)
-                if prev_text is None:
+                prev_raw = read_manuscript_text(root, prev.abs_path)
+                if prev_raw is None:
                     prev_fail = diagnose_manuscript_read_failure(root, prev.abs_path)
                     p_reason = prev_fail["reason"]
                     p_next = prev_fail["next_step"]
@@ -2907,6 +3769,7 @@ def build_manuscript_diffs(
                             "next_step": p_next,
                         })
                 else:
+                    prev_text = clean_tex_source(prev_raw) if prev.ext == ".tex" else (clean_md_for_review(prev_raw) if prev.ext == ".md" else prev_raw)
                     secs = compute_document_sections(prev_text, curr_text)
                     if prev.version is not None and curr.version is not None:
                         pair_label = f"v{prev.version} → v{curr.version}"
@@ -2925,6 +3788,33 @@ def build_manuscript_diffs(
                         total_deleted=sum(s.deleted_units for s in secs),
                         content_hash=chash,
                     )
+
+        if primary is None and not explicit_baseline and has_git and curr.ext != ".docx":
+            log_paths = sorted({curr.rel_path} | curr_deps)
+            log_out = run_git_readonly(root, ["log", "-n", "5", "--format=%H", "--"] + log_paths)
+            if log_out:
+                for sha in [ln.strip() for ln in log_out.splitlines() if ln.strip()]:
+                    hist_raw = (
+                        read_git_tex_with_inputs(root, sha, curr.rel_path)
+                        if curr.ext == ".tex"
+                        else run_git_readonly(root, ["show", f"{sha}:{curr.rel_path}"])
+                    )
+                    if hist_raw is None or hist_raw.replace("\r\n", "\n").replace("\r", "\n") == curr_norm:
+                        continue
+                    hist_text = clean_tex_source(hist_raw) if curr.ext == ".tex" else (clean_md_for_review(hist_raw) if curr.ext == ".md" else hist_raw)
+                    secs = compute_document_sections(hist_text, curr_text)
+                    primary = ManuscriptDiff(
+                        lang=lang,
+                        curr_rel=curr.rel_path,
+                        prev_rel=None,
+                        pair_label=f"{curr.name} · Git {sha[:7]} → 当前版本",
+                        source_kind="workspace",
+                        sections=secs,
+                        total_added=sum(s.added_units for s in secs),
+                        total_deleted=sum(s.deleted_units for s in secs),
+                        content_hash=chash,
+                    )
+                    break
 
         if primary is None:
             secs = compute_document_sections(None, curr_text)
@@ -3349,10 +4239,12 @@ def compute_arbitrary_diff_payload(
     src = by_rel[from_rel]
     dst = by_rel[to_rel]
     root_path = Path(model["root"])
-    src_text = read_manuscript_text(root_path, src.abs_path)
-    dst_text = read_manuscript_text(root_path, dst.abs_path)
-    if src_text is None or dst_text is None:
+    src_raw = read_manuscript_text(root_path, src.abs_path)
+    dst_raw = read_manuscript_text(root_path, dst.abs_path)
+    if src_raw is None or dst_raw is None:
         raise ValueError("unreadable_version")
+    src_text = clean_tex_source(src_raw) if src.ext == ".tex" else (clean_md_for_review(src_raw) if src.ext == ".md" else src_raw)
+    dst_text = clean_tex_source(dst_raw) if dst.ext == ".tex" else (clean_md_for_review(dst_raw) if dst.ext == ".md" else dst_raw)
     secs = compute_document_sections(src_text, dst_text)
 
     if src.version is not None and dst.version is not None:
@@ -3653,6 +4545,7 @@ def build_workbench_payload(
                 "size": format_size(f.size),
                 "mtime": format_mtime(f.mtime),
                 "format_tag": f.format_tag,
+                "embedded": bool(f.embedded),
                 "previewable": bool(f.previewable and (f_full or f_thumb)),
                 "thumb_src": f_thumb,
                 "full_src": f_full,
@@ -3805,16 +4698,22 @@ def analyze_project(
 
     used_tex_deps: set[str] = set()
     active_texts: list[str] = []
+    active_raw_by_rel: dict[str, str] = {}
     for e in active.values():
-        t_val = read_manuscript_text(root, e.abs_path, used_deps=used_tex_deps)
+        t_val = read_manuscript_text(root, e.abs_path, used_deps=used_tex_deps if e.ext == ".tex" else None)
         if t_val is not None:
-            active_texts.append(t_val)
+            active_raw_by_rel[e.rel_path] = t_val
+            active_texts.append(strip_tex_comments(t_val) if e.ext == ".tex" else t_val)
     companions = collect_companions(root, entries, active, meta)
-    embedded = []
-    if not meta.get("figure_dir") and len(active) == 1:
-        sole = next(iter(active.values()))
-        if sole.ext == ".docx":
-            embedded = embedded_word_figures(sole)
+    embedded: list[FigureItem] = []
+    tex_figures: list[FigureItem] = []
+    if not fig_dir_override:
+        for e in active.values():
+            if e.ext == ".docx":
+                embedded.extend(embedded_word_figures(e))
+            elif e.ext == ".tex" and e.rel_path in active_raw_by_rel:
+                tex_figures.extend(discover_tex_figures(root, e, active_raw_by_rel[e.rel_path]))
+    has_non_docx_active = any(e.ext != ".docx" for e in active.values())
     figures, fig_diagnostics = collect_figures(
         root,
         entries,
@@ -3823,6 +4722,8 @@ def analyze_project(
         skip_image_embed=skip_image_embed,
         strict_fig_dir=bool(fig_dir_override),
         embedded=embedded,
+        tex_figures=tex_figures,
+        has_non_docx_active=has_non_docx_active,
     )
 
     # Surface native Word review comments and any unparsed MathType OLE placeholders
@@ -3868,6 +4769,7 @@ def analyze_project(
         explicit_baseline=bool(baseline_override),
         read_warnings=read_warnings,
         file_status=file_status,
+        has_git=has_git,
     )
     if read_warnings:
         fig_diagnostics["read_warnings"] = read_warnings

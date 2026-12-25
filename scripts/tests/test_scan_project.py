@@ -2418,6 +2418,419 @@ console.log('NODE_JS_LOGIC_OK');
         # Renamed heading with overlapping prose pairs cleanly
         self.assertEqual(by_head["Materials and Methods"].prev_heading, "Experimental Setup")
 
+    def test_stage3_git_tex_input_expansion_and_clean_repo_fallback(self) -> None:
+        """Stage 3 P0: Git baseline expands \\input{} from commit, detects sub-file-only dirty edits, handles clean repo previous-commit fallback (including CRLF), and guards traversal/cycles."""
+        def git(cwd: Path, *args: str) -> None:
+            subprocess.run(["git", *args], cwd=cwd, check=True, capture_output=True)
+
+        # 1. Single-commit clean Git repo still falls back to no_baseline
+        with tempfile.TemporaryDirectory() as tmp:
+            single = Path(tmp) / "single_commit"
+            write_text(single / "paper.md", "# Study\n\n## Abstract\n\n" + ("Synthetic single commit text. " * 40))
+            git(single, "init", "-q")
+            git(single, "config", "user.email", "t@example.com")
+            git(single, "config", "user.name", "T")
+            git(single, "add", ".")
+            git(single, "commit", "-q", "-m", "init")
+            m_single = sp.analyze_project(single)
+            self.assertEqual(m_single["diffs"][0].source_kind, "none")
+
+        # 2. Multi-file LaTeX Git repo: sub-file-only dirty edit + clean repo fallback + CRLF skip
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "tex_git"
+            main_tex = (
+                "\\documentclass{article}\n"
+                "\\title{Porous Flow Study}\n"
+                "\\begin{document}\n"
+                "\\input{sections/intro}\n"
+                "\\input{sections/methods}\n"
+                "\\end{document}\n"
+            )
+            intro_tex = "\\section{Introduction}\n" + ("Porous sandstone flow background and synthetic motivation. " * 30) + "\n"
+            methods_v1 = "\\section{Methods}\nCore plugs were tested at confining pressure 12.0 MPa across five cycles.\n"
+            methods_v2 = "\\section{Methods}\nCore plugs were tested at confining pressure 15.5 MPa across five cycles.\n"
+            write_text(root / "main.tex", main_tex)
+            write_text(root / "sections" / "intro.tex", intro_tex)
+            write_text(root / "sections" / "methods.tex", methods_v1)
+            # Cycle & traversal test files
+            write_text(root / "cyc_a.tex", "\\input{cyc_b}\n")
+            write_text(root / "cyc_b.tex", "\\input{cyc_a}\n")
+            write_text(root / "trav.tex", "\\input{../outside}\n")
+            git(root, "init", "-q")
+            git(root, "config", "user.email", "t@example.com")
+            git(root, "config", "user.name", "T")
+            git(root, "add", ".")
+            git(root, "commit", "-q", "-m", "v1")
+
+            # Cycle and traversal guards on read_git_tex_with_inputs
+            self.assertIsNotNone(sp.read_git_tex_with_inputs(root, "HEAD", "cyc_a.tex"))
+            self.assertIsNone(sp._normalize_git_rel("../outside.tex"))
+            self.assertIsNone(sp._normalize_git_rel("/etc/passwd"))
+
+            # Dirty ONLY sub-file sections/methods.tex (main.tex untouched)
+            write_text(root / "sections" / "methods.tex", methods_v2)
+            m_dirty = sp.analyze_project(root)
+            d_dirty = m_dirty["diffs"][0]
+            self.assertEqual(d_dirty.source_kind, "workspace")
+            self.assertIn("上次保存", d_dirty.pair_label)
+            # Must NOT mark the entire intro section as newly added
+            self.assertLess(d_dirty.total_added, 30)
+            mcs = [c for s in d_dirty.sections for p in s.paragraphs for c in p.measurement_changes]
+            self.assertTrue(mcs, "Expected real measurement change 12.0 MPa -> 15.5 MPa")
+
+            # Commit v2 (clean tree) and write CRLF in working tree to mimic Windows checkout
+            git(root, "add", ".")
+            git(root, "commit", "-q", "-m", "v2")
+            (root / "main.tex").write_bytes(main_tex.replace("\n", "\r\n").encode("utf-8"))
+            m_clean = sp.analyze_project(root)
+            d_clean = m_clean["diffs"][0]
+            self.assertEqual(d_clean.source_kind, "workspace")
+            self.assertIn("Git ", d_clean.pair_label)
+            self.assertGreater(d_clean.total_added, 0)
+            self.assertGreater(d_clean.total_deleted, 0)
+            self.assertLess(d_clean.total_added, 30)
+
+    def test_stage3_bilingual_word_figures_oversized_and_banner_consistency(self) -> None:
+        """Stage 3 P0: Bilingual .docx+.tex keeps Word embedded figures, registers >8 MiB embedded PNG without false missing_figures, and keeps unreferenced_figures aligned with figures panel."""
+        import base64
+        png_1x1 = base64.b64decode(
+            "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+ip1sAAAAASUVORK5CYII="
+        )
+        # Valid PNG header > 8 MiB payload (stored uncompressed -> ~8.2 MiB inside ZIP)
+        big_png = png_1x1 + (b"\x00" * (int(8.2 * 1024 * 1024)))
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "bilingual_figs"
+            zh_dir = root / "01_zh"
+            en_dir = root / "02_en"
+            fig_dir = root / "03_figures"
+            zh_dir.mkdir(parents=True)
+            en_dir.mkdir(parents=True)
+            fig_dir.mkdir(parents=True)
+
+            rels_xml = (
+                '<?xml version="1.0" encoding="UTF-8"?>'
+                '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
+                '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="media/small.png"/>'
+                '<Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="media/heavy.png"/>'
+                '</Relationships>'
+            )
+            doc_xml = (
+                '<?xml version="1.0" encoding="UTF-8"?>'
+                '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/main"'
+                ' xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"'
+                ' xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><w:body>'
+                '<w:p><w:pPr><w:outlineLvl w:val="0"/></w:pPr><w:r><w:t>摘要</w:t></w:r></w:p>'
+                '<w:p><w:r><w:t>' + ('本文分析虚构样本如图 1-1 与图 4-1 所示。' * 15) + '</w:t></w:r></w:p>'
+                '<w:p><w:r><w:drawing><a:blip r:embed="rId1"/></w:drawing></w:r></w:p>'
+                '<w:p><w:r><w:t>图 1-1 小图示例</w:t></w:r></w:p>'
+                '<w:p><w:r><w:drawing><a:blip r:embed="rId2"/></w:drawing></w:r></w:p>'
+                '<w:p><w:r><w:t>图 4-1 大体积内嵌图</w:t></w:r></w:p>'
+                '</w:body></w:document>'
+            )
+            with zipfile.ZipFile(zh_dir / "thesis_zh.docx", "w", compression=zipfile.ZIP_STORED) as zf:
+                zf.writestr("word/_rels/document.xml.rels", rels_xml)
+                zf.writestr("word/document.xml", doc_xml)
+                zf.writestr("word/media/small.png", png_1x1)
+                zf.writestr("word/media/heavy.png", big_png)
+
+            write_text(
+                en_dir / "paper_en.tex",
+                "\\documentclass{article}\n\\begin{document}\n\\section{Intro}\n"
+                + ("Synthetic English companion paper discussing porous media transport. " * 35)
+                + "\n\\end{document}\n",
+            )
+            (fig_dir / "Fig02_Unref.pdf").write_bytes(b"%PDF-1.4\n%stub\n")
+
+            model = sp.analyze_project(root)
+            by_label = {f.label: f for f in model["figures"]}
+            self.assertIn("Fig. 1.1", by_label)
+            self.assertTrue(by_label["Fig. 1.1"].previewable)
+            self.assertTrue(by_label["Fig. 1.1"].embedded)
+            self.assertIn("Fig. 4.1", by_label)
+            self.assertFalse(by_label["Fig. 4.1"].previewable)
+            self.assertTrue(by_label["Fig. 4.1"].embedded)
+            self.assertIn(">8MB", by_label["Fig. 4.1"].format_tag)
+            self.assertNotIn("Fig. 4.1", model["diagnostics"]["missing_figures"])
+            # Unreferenced Fig. 2 reported in diagnostics MUST also exist in figures panel
+            self.assertIn("Fig. 2", model["diagnostics"]["unreferenced_figures"])
+            self.assertIn("Fig. 2", by_label)
+
+            # Share payload exposes embedded flag cleanly without local paths
+            share = sp.build_workbench_payload(model, share_mode=True)
+            share_by_lbl = {f["label"]: f for f in share["figures"]}
+            self.assertTrue(share_by_lbl["Fig. 4.1"]["embedded"])
+
+    def test_stage3_latex_cleaning_math_tables_figures_and_macros(self) -> None:
+        """Stage 3 P0: Preamble/comments stripped (keeping \\%), equation/align*/\\[...\\] rendered, tabular converted to HTML table, \\includegraphics discovered (skipping commented figures), and prose macros cleaned."""
+        import base64
+        png_1x1 = base64.b64decode(
+            "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+ip1sAAAAASUVORK5CYII="
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "tex_clean"
+            (root / "figs").mkdir(parents=True)
+            (root / "figs" / "hero_plot.png").write_bytes(png_1x1)
+            (root / "figs" / "panel_a.png").write_bytes(png_1x1)
+            (root / "figs" / "panel_b.png").write_bytes(png_1x1)
+            (root / "figs" / "commented_out.png").write_bytes(png_1x1)
+            tex = (
+                "\\documentclass{article}\n"
+                "\\graphicspath{{figs/}}\n"
+                "\\DeclareTableAsset{dummy}{foo}\n"
+                "\\title{Synthetic \\textbf{Transformer} Study}\n"
+                "\\begin{document}\n"
+                "\\section{Results}\n"
+                "%TODO remove this comment\n"
+                "Accuracy reached 95\\% in Table~\\ref{tab:res} % inline comment\n"
+                "with \\textcolor{black}{highlighted $\\sigma_{\\max}$ stress} and \\textbf{bold} \\cite{smith2025}. "
+                + ("Additional synthetic evaluation prose describing model scaling and benchmark methodology across datasets. " * 20)
+                + "\n\n"
+                "\\begin{equation}\n"
+                "E = mc^2 \\label{eq:e}\n"
+                "\\end{equation}\n\n"
+                "\\begin{align*}\n"
+                "a &= b + c \\\\\n"
+                "d &= e + f\n"
+                "\\end{align*}\n\n"
+                "\\[ x = \\frac{1}{2} \\]\n\n"
+                "\\begin{table}[t]\n"
+                "\\caption{Summary results.}\n"
+                "\\begin{tabular}{lcc}\n"
+                "\\toprule\n"
+                "\\multirow{2}{*}{Model} & \\multicolumn{2}{c}{Score} \\\\\n"
+                "\\cmidrule{2-3}\n"
+                "& A & B \\\\\n"
+                "\\specialrule{1pt}{0pt}{0pt}\n"
+                "\\rule{0pt}{2ex}Net & \\boldmath$1.2$ & 3 \\& 4 \\\\\n"
+                "\\bottomrule\n"
+                "\\end{tabular}\n"
+                "\\end{table}\n\n"
+                "\\begin{figure}\n"
+                "% \\includegraphics{commented_out}\n"
+                "% \\caption{Ignored figure}\n"
+                "% \\end{figure}\n"
+                "\\begin{figure}\n"
+                "\\includegraphics[width=0.5\\textwidth]{hero_plot}\n"
+                "\\caption{Main workflow.}\n"
+                "\\end{figure}\n\n"
+                "\\begin{figure}\n"
+                "\\includegraphics{panel_a}\n"
+                "\\includegraphics{panel_b}\n"
+                "\\caption{Dual panels.}\n"
+                "\\end{figure}\n"
+                "\\end{document}\n"
+            )
+            write_text(root / "ms.tex", tex)
+            model = sp.analyze_project(root)
+            d = model["diffs"][0]
+            all_plain = "\n".join(p.plain_text for s in d.sections for p in s.paragraphs)
+            all_html = "\n".join(p.clean_html for s in d.sections for p in s.paragraphs)
+
+            # Preamble & comments stripped, escaped \% kept
+            self.assertEqual(d.sections[0].heading, "Synthetic Transformer Study")
+            self.assertNotIn("DeclareTableAsset", all_plain)
+            self.assertNotIn("documentclass", all_plain)
+            self.assertNotIn("TODO", all_plain)
+            self.assertNotIn("inline comment", all_plain)
+            self.assertIn("95%", all_plain)
+            # Macros cleaned while inline math preserved
+            self.assertNotIn(r"\textcolor", all_plain)
+            self.assertNotIn("Table~", all_plain)
+            self.assertIn("Table [tab:res]", all_plain)
+            self.assertIn("[smith2025]", all_plain)
+            self.assertIn("math-inline", all_html)
+            # Display math blocks rendered cleanly (including align* -> math-grid, not math-raw)
+            math_blocks = [p for s in d.sections for p in s.paragraphs if p.block_kind == "math"]
+            self.assertEqual(len(math_blocks), 3)
+            self.assertTrue(any("math-grid" in p.clean_html for p in math_blocks))
+            self.assertFalse(any("math-raw" in p.clean_html for p in math_blocks))
+            # Table converted cleanly without rule macro leakage
+            tbl_blocks = [p for s in d.sections for p in s.paragraphs if p.block_kind == "table"]
+            self.assertEqual(len(tbl_blocks), 1)
+            self.assertIn("<table", tbl_blocks[0].clean_html)
+            self.assertNotIn("specialrule", tbl_blocks[0].plain_text)
+            self.assertNotIn("boldmath", tbl_blocks[0].plain_text)
+            self.assertIn("3 & 4", tbl_blocks[0].plain_text)
+            # Figures discovered cleanly, commented-out figure excluded
+            labels = [f.label for f in model["figures"]]
+            self.assertEqual(labels, ["Fig. 1", "Fig. 2a", "Fig. 2b"])
+            self.assertNotIn("includegraphics", all_plain)
+            self.assertNotIn(r"\begin{figure}", all_plain)
+
+    def test_stage3_batch2_markdown_manubot_and_rich_render(self) -> None:
+        """Batch 2: Markdown HTML comment/attr stripping, safe links & scripts, \\textcolor/\\odot/\\mathit, align* in MD, and standalone tabular loop recovery."""
+        import rich_render as rr
+
+        # 1. Batch 1 review nits: \textcolor inside render_latex_expr + empty standalone tabular doesn't stop loop
+        tc_html = rr.render_latex_expr(r"\textcolor{black}{\bm M} + \mathit{XY} \odot \mathbf{Z}")
+        self.assertNotIn(r"\textcolor", tc_html)
+        self.assertIn("⊙", tc_html)
+        self.assertIn("math-var", tc_html)
+        cleaned_tex = sp._clean_tex_tables(
+            "\\begin{tabular}{cc}\n\\toprule\n\\bottomrule\n\\end{tabular}\n\n"
+            "\\begin{tabular}{cc}\nA & B \\\\\n1 & 2 \\\\\n\\end{tabular}\n"
+        )
+        self.assertIn("| A | B |", cleaned_tex)
+        self.assertIn("| 1 | 2 |", cleaned_tex)
+
+        # 2. Safe links (incl. balanced parens), autolink, reject unsafe schemes, Pandoc ~sub~/^sup^
+        _, link_html = rr.render_rich_block(
+            "[graph](https://en.wikipedia.org/wiki/Graph_(discrete_mathematics)) "
+            "<https://example.org/docs> "
+            "[bad](javascript:alert(1)) "
+            "[local](file:///tmp/x) "
+            "-log~10~ p~empiric~ (*n~target~*)^−0.3^ ~~strike~~ ~10"
+        )
+        self.assertIn('href="https://en.wikipedia.org/wiki/Graph_(discrete_mathematics)"', link_html)
+        self.assertIn('href="https://example.org/docs"', link_html)
+        self.assertNotIn('href="javascript:', link_html)
+        self.assertNotIn('href="file:', link_html)
+        self.assertIn("log<sub>10</sub>", link_html)
+        self.assertIn("p<sub>empiric</sub>", link_html)
+        self.assertIn("<sup>−0.3</sup>", link_html)
+        self.assertIn("~~strike~~", link_html)
+        self.assertIn("~10", link_html)
+
+        # 3. HTML comments stripped outside fences, Pandoc attrs stripped, align* inside Markdown rendered
+        md = (
+            "# Title {.unnumbered}\n\n"
+            "## Findings {.page_break_before}\n\n"
+            "<!--\nmulti-line discussion comment\nshould not leak\n-->\n\n"
+            "See table {#tbl:metanodes} and figure {#fig:x width=\"100%\" .white}.\n\n"
+            "```\n<!-- preserved inside code fence -->\n```\n\n"
+            "\\begin{align*}\n"
+            "P(X = 0) &= 1 - \\lambda \\\\\n"
+            "P(X > 0) &= \\frac{\\lambda \\beta^\\alpha}{\\Gamma(\\alpha)}\n"
+            "\\end{align*}\n\n"
+            + ("Synthetic bioinformatics markdown prose describing path enrichment analysis. " * 25)
+        )
+        cleaned_md = sp.clean_md_for_review(md)
+        self.assertNotIn("multi-line discussion comment", cleaned_md)
+        self.assertIn("<!-- preserved inside code fence -->", cleaned_md)
+        self.assertNotIn("{.page_break_before}", cleaned_md)
+        self.assertNotIn("{#tbl:metanodes}", cleaned_md)
+        self.assertNotIn("{#fig:x", cleaned_md)
+        secs = sp.compute_document_sections(None, cleaned_md)
+        self.assertEqual(secs[1].heading, "Findings")
+        math_blocks = [p for s in secs for p in s.paragraphs if p.block_kind == "math"]
+        self.assertEqual(len(math_blocks), 1)
+        self.assertIn("math-grid", math_blocks[0].clean_html)
+        self.assertIn("math-frac", math_blocks[0].clean_html)
+
+        # 4. Template checks for Batch 2 UI polish
+        wb_html = (Path(__file__).resolve().parent.parent.parent / "templates" / "workbench.html").read_text(encoding="utf-8")
+        self.assertIn("版本与基线说明", wb_html)
+        self.assertIn("hasWordLangs || hasActiveDocx", wb_html)
+        self.assertIn(".outline-rail { width: 196px; }", wb_html)
+        self.assertIn("word-break: normal; overflow-wrap: break-word;", wb_html)
+        self.assertIn("margin-left: auto;", wb_html)
+
+    def test_stage3_batch2_dirty_docx_semantics_and_handoff_decisions(self) -> None:
+        """Batch 2: DOCX footnotes/endnotes, footnote-only hyperlink doc, textbox paragraph separation without mc:Fallback duplication, gridBefore/gridSpan table, eq tag merge, and handoff checkboxes."""
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "dirty_docx_proj"
+            root.mkdir()
+
+            # 1. Footnote-only DOCX with external hyperlink must NOT return empty_body
+            fn_only = root / "fn_only.docx"
+            with zipfile.ZipFile(fn_only, "w") as zf:
+                zf.writestr(
+                    "word/document.xml",
+                    '<?xml version="1.0" encoding="UTF-8"?>'
+                    '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body>'
+                    '<w:p><w:r><w:footnoteReference w:id="1"/></w:r></w:p></w:body></w:document>',
+                )
+                zf.writestr(
+                    "word/_rels/footnotes.xml.rels",
+                    '<?xml version="1.0" encoding="UTF-8"?>'
+                    '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
+                    '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/hyperlink" '
+                    'Target="https://example.org/ref" TargetMode="External"/></Relationships>',
+                )
+                zf.writestr(
+                    "word/footnotes.xml",
+                    '<?xml version="1.0" encoding="UTF-8"?>'
+                    '<w:footnotes xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" '
+                    'xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">'
+                    '<w:footnote w:type="separator" w:id="-1"><w:p><w:r><w:t>SEP</w:t></w:r></w:p></w:footnote>'
+                    '<w:footnote w:id="1"><w:p><w:hyperlink r:id="rId1"><w:r><w:t>Example Ref</w:t></w:r></w:hyperlink></w:p></w:footnote>'
+                    '</w:footnotes>',
+                )
+                zf.writestr(
+                    "word/endnotes.xml",
+                    '<?xml version="1.0" encoding="UTF-8"?>'
+                    '<w:endnotes xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">'
+                    '<w:endnote w:type="continuationSeparator" w:id="0"><w:p><w:r><w:t>CSEP</w:t></w:r></w:p></w:endnote>'
+                    '<w:endnote w:id="2"><w:p><w:r><w:t>Endnote body.</w:t></w:r></w:p></w:endnote>'
+                    '</w:endnotes>',
+                )
+            txt, fail = sp.extract_docx_text_with_reason(fn_only)
+            self.assertIsNone(fail)
+            self.assertIn("## Footnotes", txt or "")
+            self.assertIn("[Example Ref](https://example.org/ref)", txt or "")
+            self.assertIn("## Endnotes", txt or "")
+            self.assertIn("Endnote body.", txt or "")
+            self.assertNotIn("SEP", txt or "")
+
+            # 2. mc:AlternateContent Choice vs Fallback + textbox paragraph separation + gridBefore/gridSpan + equation tag merge
+            rich_docx = root / "rich.docx"
+            with zipfile.ZipFile(rich_docx, "w") as zf:
+                zf.writestr(
+                    "word/document.xml",
+                    '<?xml version="1.0" encoding="UTF-8"?>'
+                    '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" '
+                    'xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006" '
+                    'xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math"><w:body>'
+                    '<w:p><mc:AlternateContent>'
+                    '<mc:Choice Requires="wps"><w:txbxContent>'
+                    '<w:p><w:r><w:t>Line One</w:t></w:r></w:p>'
+                    '<w:p><w:r><w:t>Line Two</w:t></w:r></w:p>'
+                    '</w:txbxContent></mc:Choice>'
+                    '<mc:Fallback><w:txbxContent><w:p><w:r><w:t>DUP FALLBACK</w:t></w:r></w:p></w:txbxContent></mc:Fallback>'
+                    '</mc:AlternateContent></w:p>'
+                    '<w:tbl>'
+                    '<w:tr><w:trPr><w:gridBefore w:val="1"/></w:trPr><w:tc><w:tcPr><w:gridSpan w:val="2"/></w:tcPr><w:p><w:r><w:t>Span</w:t></w:r></w:p></w:tc></w:tr>'
+                    '<w:tr><w:tc><w:p><w:r><w:t>C0</w:t></w:r></w:p></w:tc><w:tc><w:p><w:r><w:t>C1</w:t></w:r></w:p></w:tc><w:tc><w:p><w:r><w:t>C2</w:t></w:r></w:p></w:tc></w:tr>'
+                    '</w:tbl>'
+                    '<m:oMathPara><m:oMath><m:r><m:t>A=Ct</m:t></m:r></m:oMath></m:oMathPara>'
+                    '<w:p><w:r><w:t>(1.1)</w:t></w:r></w:p>'
+                    '</w:body></w:document>',
+                )
+            rtxt, rfail = sp.extract_docx_text_with_reason(rich_docx)
+            self.assertIsNone(rfail)
+            self.assertIn("Line One\nLine Two", rtxt or "")
+            self.assertNotIn("DUP FALLBACK", rtxt or "")
+            self.assertIn("|  | Span |  |", rtxt or "")
+            self.assertIn("$$A=Ct$$ (1.1)", rtxt or "")
+            secs = sp.compute_document_sections(None, rtxt or "")
+            math_p = next(p for s in secs for p in s.paragraphs if p.block_kind == "math")
+            self.assertIn('class="math-eqno">(1.1)</span>', math_p.clean_html)
+
+            # 3. Handoff top-level checkboxes without ## Open decisions heading
+            write_text(
+                root / "MANUSCRIPT-SESSION-HANDOFF.md",
+                "# Handoff\n\n- [ ] Confirm scale bar units\n- [ ] Verify uncertainty table\n",
+            )
+            meta = sp.parse_writing_metadata(root)
+            bodies = [d.body for d in meta["decisions"]]
+            self.assertEqual(bodies, ["Confirm scale bar units", "Verify uncertainty table"])
+
+    def test_stage3_safe_markdown_link_regex_no_redos(self) -> None:
+        """Unclosed long Markdown URLs must render in linear time without catastrophic backtracking."""
+        import time
+        from rich_render import render_inline_scientific
+
+        adversarial = "[label](https://" + ("a" * 80) + "unclosed_no_paren"
+        t0 = time.perf_counter()
+        out = render_inline_scientific(adversarial)
+        elapsed = time.perf_counter() - t0
+        self.assertLess(elapsed, 0.2)
+        self.assertIn("https://", out)
+        # Balanced parenthesized Wikipedia-style URL still renders as a safe link
+        wiki = "[Graph](https://en.wikipedia.org/wiki/Graph_(discrete_mathematics))"
+        wiki_html = render_inline_scientific(wiki)
+        self.assertIn('href="https://en.wikipedia.org/wiki/Graph_(discrete_mathematics)"', wiki_html)
+
 
 if __name__ == "__main__":
     unittest.main()
