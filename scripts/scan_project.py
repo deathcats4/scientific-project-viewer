@@ -440,9 +440,16 @@ def safe_read_text(path: Path, max_bytes: int = MAX_TEXT_READ_BYTES) -> str | No
     return None
 
 
-def _extract_docx_para_text(p_el: ET.Element, ns: dict[str, str]) -> str:
+def _extract_docx_para_text(
+    p_el: ET.Element,
+    ns: dict[str, str],
+    ole_latex: dict[str, str] | None = None,
+    ole_stats: dict[str, int] | None = None,
+) -> str:
     """Read the final text projection, preserving scientific run and formula structure."""
     w_ns = f"{{{ns['w']}}}"
+    o_ns = "{urn:schemas-microsoft-com:office:office}"
+    r_id_attr = "{http://schemas.openxmlformats.org/officeDocument/2006/relationships}id"
     removed = {f"{w_ns}del", f"{w_ns}moveFrom"}
     accepted = {f"{w_ns}ins", f"{w_ns}moveTo"}
     breaks = {f"{w_ns}tab", f"{w_ns}br"}
@@ -477,6 +484,27 @@ def _extract_docx_para_text(p_el: ET.Element, ns: dict[str, str]) -> str:
                     runs.append(("", " "))
                 runs.append(("math", f"${formula}$"))
             return
+        if el.tag in (f"{w_ns}object", f"{w_ns}pict"):
+            ole_el = el.find(f".//{o_ns}OLEObject")
+            if ole_el is not None:
+                prog_id = (ole_el.attrib.get("ProgID") or "").lower()
+                rid = ole_el.attrib.get(r_id_attr, "")
+                is_equation = prog_id.startswith("equation.") or (ole_latex is not None and rid in ole_latex)
+                if is_equation:
+                    if ole_stats is not None:
+                        ole_stats["total"] = ole_stats.get("total", 0) + 1
+                    formula = (ole_latex or {}).get(rid, "")
+                    if formula:
+                        if ole_stats is not None:
+                            ole_stats["converted"] = ole_stats.get("converted", 0) + 1
+                        if runs and runs[-1][0] == "math":
+                            runs.append(("", " "))
+                        runs.append(("math", f"${formula}$"))
+                    else:
+                        if ole_stats is not None:
+                            ole_stats["unparsed"] = ole_stats.get("unparsed", 0) + 1
+                        runs.append(("", "[MathType公式]"))
+            return
         if el.tag in text_tags and el.text:
             runs.append((script, el.text))
             return
@@ -503,13 +531,18 @@ def _extract_docx_para_text(p_el: ET.Element, ns: dict[str, str]) -> str:
     return "".join(out).strip()
 
 
-def _extract_docx_table_md(tbl_el: ET.Element, ns: dict[str, str]) -> str | None:
+def _extract_docx_table_md(
+    tbl_el: ET.Element,
+    ns: dict[str, str],
+    ole_latex: dict[str, str] | None = None,
+    ole_stats: dict[str, int] | None = None,
+) -> str | None:
     """Convert a Word <w:tbl> into a clean Markdown booktabs table block."""
     rows: list[list[str]] = []
     for tr in tbl_el.findall("./w:tr", ns):
         cells: list[str] = []
         for tc in tr.findall("./w:tc", ns):
-            p_texts = [_extract_docx_para_text(p, ns) for p in tc.findall(".//w:p", ns)]
+            p_texts = [_extract_docx_para_text(p, ns, ole_latex=ole_latex, ole_stats=ole_stats) for p in tc.findall(".//w:p", ns)]
             val = " ".join(t for t in p_texts if t).replace("|", r"\|")
             cells.append(val)
         if any(c.strip() for c in cells):
@@ -525,6 +558,41 @@ def _extract_docx_table_md(tbl_el: ET.Element, ns: dict[str, str]) -> str | None
     for r in norm_rows[1:]:
         lines.append("| " + " | ".join(r) + " |")
     return "\n".join(lines)
+
+
+def _extract_docx_mathtype_ole_map(zf: zipfile.ZipFile) -> dict[str, str]:
+    """Extract and convert MathType OLE (.bin) objects referenced by document.xml.rels."""
+    if "word/_rels/document.xml.rels" not in zf.NameToInfo:
+        return {}
+    rels_info = zf.getinfo("word/_rels/document.xml.rels")
+    if rels_info.file_size > 1024 * 1024:
+        return {}
+    raw_rels = zf.read(rels_info)
+    if b"<!DOCTYPE" in raw_rels[:1024] or b"<!ENTITY" in raw_rels[:1024]:
+        return {}
+    try:
+        rels_root = ET.fromstring(raw_rels)
+    except ET.ParseError:
+        return {}
+    ole_bytes: dict[str, bytes] = {}
+    for rel in rels_root:
+        rid = rel.get("Id", "")
+        target = (rel.get("Target") or "").replace("\\", "/")
+        if not rid or not target.lower().endswith(".bin") or "embeddings/" not in target.lower():
+            continue
+        member = target if target.startswith("word/") else "word/" + target.lstrip("/")
+        if member not in zf.NameToInfo:
+            continue
+        info = zf.getinfo(member)
+        if 0 < info.file_size <= 256 * 1024:
+            ole_bytes[rid] = zf.read(info)
+    if not ole_bytes:
+        return {}
+    try:
+        from mathtype_ole import batch_convert_ole_map
+        return batch_convert_ole_map(ole_bytes)
+    except Exception:
+        return {}
 
 
 def _parse_docx_style_levels(zf: zipfile.ZipFile, ns: dict[str, str], w_ns: str) -> dict[str, int]:
@@ -627,16 +695,17 @@ def extract_docx_text_with_reason(path: Path) -> tuple[str | None, dict[str, Any
                     "limit_bytes": xml_limit,
                 }
             xml_bytes = zf.read(info)
+            if b"<!DOCTYPE" in xml_bytes[:1024] or b"<!ENTITY" in xml_bytes[:1024]:
+                return None, {
+                    "code": "corrupt_or_invalid_docx",
+                    "reason": "正文 XML 包含不支持的 DTD/ENTITY 声明，已按安全策略拒绝解析",
+                    "next_step": "请用 Word 重新另存为标准 .docx 文件后重新扫描",
+                    "size_bytes": file_size,
+                    "limit_bytes": MAX_DOCX_BYTES,
+                }
+            root_el = ET.fromstring(xml_bytes)
             style_levels = _parse_docx_style_levels(zf, ns, w_ns)
-        if b"<!DOCTYPE" in xml_bytes[:1024] or b"<!ENTITY" in xml_bytes[:1024]:
-            return None, {
-                "code": "corrupt_or_invalid_docx",
-                "reason": "正文 XML 包含不支持的 DTD/ENTITY 声明，已按安全策略拒绝解析",
-                "next_step": "请用 Word 重新另存为标准 .docx 文件后重新扫描",
-                "size_bytes": file_size,
-                "limit_bytes": MAX_DOCX_BYTES,
-            }
-        root_el = ET.fromstring(xml_bytes)
+            ole_latex = _extract_docx_mathtype_ole_map(zf) if b"OLEObject" in xml_bytes else {}
     except (zipfile.BadZipFile, ET.ParseError, KeyError, RuntimeError):
         return None, {
             "code": "corrupt_or_invalid_docx",
@@ -674,13 +743,15 @@ def extract_docx_text_with_reason(path: Path) -> tuple[str | None, dict[str, Any
             else:
                 yield el
 
+    disp_eq_re = re.compile(r"^\$([^$\n]+)\$\s*(?:[\(（]\s*([A-Za-z0-9.\-]+)\s*[\)）])?$")
+    ole_stats: dict[str, int] = {}
     for child in blocks_in(body):
         if child.tag == f"{OMML_NAMESPACE}oMathPara":
-            line = _extract_docx_para_text(child, ns)
+            line = _extract_docx_para_text(child, ns, ole_latex=ole_latex, ole_stats=ole_stats)
             if line:
                 blocks.append(f"$${line[1:-1]}$$")
         elif child.tag == f"{w_ns}p":
-            line = _extract_docx_para_text(child, ns)
+            line = _extract_docx_para_text(child, ns, ole_latex=ole_latex, ole_stats=ole_stats)
             if not line:
                 continue
             pstyle = child.find("./w:pPr/w:pStyle", ns)
@@ -711,9 +782,14 @@ def extract_docx_text_with_reason(path: Path) -> tuple[str | None, dict[str, Any
             elif heading_lvl is not None:
                 blocks.append(f"{'#' * (heading_lvl + 2)} {line}")
             else:
-                blocks.append(line)
+                m_disp = disp_eq_re.match(line.strip())
+                if m_disp:
+                    eq_num = f" ({m_disp.group(2)})" if m_disp.group(2) else ""
+                    blocks.append(f"$${m_disp.group(1)}$${eq_num}")
+                else:
+                    blocks.append(line)
         elif child.tag == f"{w_ns}tbl":
-            tbl_md = _extract_docx_table_md(child, ns)
+            tbl_md = _extract_docx_table_md(child, ns, ole_latex=ole_latex, ole_stats=ole_stats)
             if tbl_md:
                 blocks.append(tbl_md)
     if not blocks:
@@ -3562,8 +3638,10 @@ def analyze_project(
         embedded=embedded,
     )
 
-    # Surface native Word review comments when active manuscript is .docx
+    # Surface native Word review comments and any unparsed MathType OLE placeholders
     docx_comments: list[DecisionItem] = []
+    read_warnings: list[str] = []
+    file_status: list[dict[str, Any]] = list(meta.get("selection_notices") or [])
     for e in active.values():
         if e.ext == ".docx":
             docx_comments.extend(extract_docx_comments_safe(e.abs_path))
@@ -3571,8 +3649,20 @@ def analyze_project(
         meta["decisions"] = (meta["decisions"] + docx_comments)[:8]
     fig_diagnostics["docx_comments_count"] = len(docx_comments)
 
-    read_warnings: list[str] = []
-    file_status: list[dict[str, Any]] = list(meta.get("selection_notices") or [])
+    for e, txt_val in zip(active.values(), active_texts):
+        if e.ext == ".docx":
+            placeholder_cnt = txt_val.count("[MathType公式]")
+            if placeholder_cnt:
+                msg = f"{e.rel_path} 中有 {placeholder_cnt} 处 MathType/Equation 公式未能自动解析，已以 [MathType公式] 占位"
+                read_warnings.append(msg)
+                file_status.append({
+                    "scope": "active",
+                    "code": "mathtype_partial_fallback",
+                    "rel": e.rel_path,
+                    "message": msg,
+                    "next_step": "请对照 Word 原稿核查占位处的公式细节（或在装有 MathType 的 Windows 环境下重新扫描）",
+                })
+
     for detail in meta.get("word_index", {}).get("unreadable_details", []):
         file_status.append({
             "scope": "word_scan",

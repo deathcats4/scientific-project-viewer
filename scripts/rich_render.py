@@ -9,6 +9,22 @@ from __future__ import annotations
 
 import html
 import re
+from string import ascii_lowercase, ascii_uppercase, digits
+
+_MATH_LETTERS = ascii_uppercase + ascii_lowercase
+_MATH_ALPHABETS = {
+    r"\mathcal": str.maketrans(
+        _MATH_LETTERS,
+        "𝒜ℬ𝒞𝒟ℰℱ𝒢ℋℐ𝒥𝒦ℒℳ𝒩𝒪𝒫𝒬ℛ𝒮𝒯𝒰𝒱𝒲𝒳𝒴𝒵"
+        "𝒶𝒷𝒸𝒹ℯ𝒻ℊ𝒽𝒾𝒿𝓀𝓁𝓂𝓃ℴ𝓅𝓆𝓇𝓈𝓉𝓊𝓋𝓌𝓍𝓎𝓏",
+    ),
+    r"\mathbb": str.maketrans(
+        _MATH_LETTERS + digits,
+        "𝔸𝔹ℂ𝔻𝔼𝔽𝔾ℍ𝕀𝕁𝕂𝕃𝕄ℕ𝕆ℙℚℝ𝕊𝕋𝕌𝕍𝕎𝕏𝕐ℤ"
+        "𝕒𝕓𝕔𝕕𝕖𝕗𝕘𝕙𝕚𝕛𝕜𝕝𝕞𝕟𝕠𝕡𝕢𝕣𝕤𝕥𝕦𝕧𝕨𝕩𝕪𝕫"
+        "𝟘𝟙𝟚𝟛𝟜𝟝𝟞𝟟𝟠𝟡",
+    ),
+}
 
 LATEX_SYMBOLS = {
     r"\times": "×",
@@ -18,8 +34,16 @@ LATEX_SYMBOLS = {
     r"\div": "÷",
     r"\le": "≤",
     r"\leq": "≤",
+    r"\leqslant": "≤",
     r"\ge": "≥",
     r"\geq": "≥",
+    r"\geqslant": "≥",
+    r"\bot": "⊥",
+    r"\ell": "ℓ",
+    r"\limits": "",
+    r"\nolimits": "",
+    r"\displaystyle": "",
+    r"\textstyle": "",
     r"\neq": "≠",
     r"\ne": "≠",
     r"\approx": "≈",
@@ -48,7 +72,42 @@ LATEX_SYMBOLS = {
     r"\partial": "∂",
     r"\sum": "∑",
     r"\prod": "∏",
+    r"\coprod": "∐",
     r"\int": "∫",
+    r"\iint": "∬",
+    r"\iiint": "∭",
+    r"\oint": "∮",
+    r"\langle": "⟨",
+    r"\rangle": "⟩",
+    r"\lfloor": "⌊",
+    r"\rfloor": "⌋",
+    r"\lceil": "⌈",
+    r"\rceil": "⌉",
+    r"\perp": "⊥",
+    r"\parallel": "∥",
+    r"\angle": "∠",
+    r"\hbar": "ℏ",
+    r"\Re": "ℜ",
+    r"\Im": "ℑ",
+    r"\emptyset": "∅",
+    r"\wedge": "∧",
+    r"\vee": "∨",
+    r"\cong": "≅",
+    r"\simeq": "≃",
+    r"\therefore": "∴",
+    r"\because": "∵",
+    r"\prec": "≺",
+    r"\succ": "≻",
+    r"\oplus": "⊕",
+    r"\otimes": "⊗",
+    r"\mapsto": "↦",
+    r"\vdots": "⋮",
+    r"\ddots": "⋱",
+    r"\triangle": "△",
+    r"\bigcirc": "○",
+    r"\supset": "⊃",
+    r"\supseteq": "⊇",
+    r"\backslash": "\\",
     r"\alpha": "α",
     r"\beta": "β",
     r"\gamma": "γ",
@@ -97,8 +156,36 @@ LATEX_SYMBOLS = {
     r"\ ": " ",
     r"\quad": "  ",
     r"\qquad": "    ",
+    r"\!": "",
     r"\left": "",
     r"\right": "",
+    r"\ldots": "…",
+    r"\cdots": "⋯",
+    r"\dots": "…",
+    r"\lvert": "|",
+    r"\rvert": "|",
+    r"\vert": "|",
+    r"\prime": "′",
+    r"\sin": "sin",
+    r"\cos": "cos",
+    r"\tan": "tan",
+    r"\arctan": "arctan",
+    r"\arcsin": "arcsin",
+    r"\arccos": "arccos",
+    r"\lg": "lg",
+    r"\ln": "ln",
+    r"\log": "log",
+    r"\max": "max",
+    r"\min": "min",
+    r"\exp": "exp",
+    r"\sec": "sec",
+    r"\csc": "csc",
+    r"\cot": "cot",
+    r"\lim": "lim",
+    r"\sup": "sup",
+    r"\inf": "inf",
+    r"\arg": "arg",
+    r"\det": "det",
 }
 
 # Conservative cross-discipline allowlist for common chemical formulas, ions, isotopes & units
@@ -166,15 +253,66 @@ def _read_braced_group(s: str, pos: int) -> tuple[str, int]:
         if m:
             cmd = m.group(0)
             after_cmd = pos + len(cmd)
-            if cmd in (r"\text", r"\mathrm", r"\rm", r"\operatorname", r"\mathbf", r"\boldsymbol", r"\bm", r"\bar", r"\overline", r"\hat", r"\tilde", r"\vec", r"\sqrt"):
+            if cmd in (r"\text", r"\mathrm", r"\rm", r"\operatorname", r"\mathbf", r"\boldsymbol", r"\bm", r"\bar", r"\overline", r"\hat", r"\tilde", r"\vec", r"\sqrt", r"\mathcal", r"\mathbb", r"\dot", r"\ddot"):
                 arg, end_pos = _read_braced_group(s, after_cmd)
                 return f"{cmd}{{{arg}}}", end_pos
             return cmd, after_cmd
     return s[pos], pos + 1
 
 
-def render_latex_expr(expr: str) -> str:
+_MATRIX_ENV_RE = re.compile(
+    r"\\begin\{(cases|matrix|pmatrix|bmatrix|Bmatrix|vmatrix|Vmatrix)\}(.*?)\\end\{\1\}",
+    re.DOTALL,
+)
+_MATRIX_FENCES = {
+    "cases": ("{", ""),
+    "matrix": ("", ""),
+    "pmatrix": ("(", ")"),
+    "bmatrix": ("[", "]"),
+    "Bmatrix": ("{", "}"),
+    "vmatrix": ("|", "|"),
+    "Vmatrix": ("‖", "‖"),
+}
+
+
+def _render_matrix_or_cases(env: str, body: str, alphabet: dict[int, int] | None = None) -> str:
+    rows = [r.strip() for r in re.split(r"\\\\", body) if r.strip()]
+    if not rows:
+        return ""
+    l_fence, r_fence = _MATRIX_FENCES.get(env, ("", ""))
+    tr_html = []
+    for row in rows:
+        cells = [c.strip() for c in row.split("&")]
+        tds = "".join(
+            f'<td style="padding:1px 5px;border:0;text-align:{"left" if env == "cases" else "center"}">'
+            f"{render_latex_expr(c, alphabet=alphabet)}</td>"
+            for c in cells
+        )
+        tr_html.append(f"<tr>{tds}</tr>")
+    tbl = f'<table class="math-grid" style="display:inline-table;vertical-align:middle;border-collapse:collapse;margin:0 2px">{"".join(tr_html)}</table>'
+    left_el = f'<span class="math-fence" style="font-size:1.35em;vertical-align:middle">{html.escape(l_fence)}</span>' if l_fence else ""
+    right_el = f'<span class="math-fence" style="font-size:1.35em;vertical-align:middle">{html.escape(r_fence)}</span>' if r_fence else ""
+    return f'<span class="math-{env}" style="display:inline-flex;align-items:center">{left_el}{tbl}{right_el}</span>'
+
+
+def render_latex_expr(expr: str, *, alphabet: dict[int, int] | None = None) -> str:
     """Recursively render a subset of scientific LaTeX math into clean semantic HTML."""
+    # Support common matrices and piecewise cases natively before falling back to raw code
+    if _MATRIX_ENV_RE.search(expr):
+        parts: list[str] = []
+        cursor = 0
+        for m in _MATRIX_ENV_RE.finditer(expr):
+            if m.start() > cursor:
+                before = expr[cursor:m.start()].strip()
+                if before:
+                    parts.append(render_latex_expr(before, alphabet=alphabet))
+            parts.append(_render_matrix_or_cases(m.group(1), m.group(2), alphabet=alphabet))
+            cursor = m.end()
+        if cursor < len(expr):
+            after = expr[cursor:].strip()
+            if after:
+                parts.append(render_latex_expr(after, alphabet=alphabet))
+        return " ".join(p for p in parts if p)
     if re.search(r"\\(?:begin|binom|underset|overset)\b|\\sqrt\[", expr):
         return f'<code class="math-raw">{html.escape(expr)}</code>'
     out: list[str] = []
@@ -194,43 +332,70 @@ def render_latex_expr(expr: str) -> str:
             if m_cmd:
                 cmd = "\\" + m_cmd.group(1)
                 i += len(m_cmd.group(0))
+                if cmd == r"\mkern":
+                    m_mu = re.match(r"\s*[-+]?\d*(?:\.\d+)?\s*mu\b", expr[i:])
+                    if m_mu:
+                        i += len(m_mu.group(0))
+                    continue
+                if cmd == r"\mathop":
+                    grp, i = _read_braced_group(expr, i)
+                    out.append(render_latex_expr(grp, alphabet=alphabet))
+                    continue
                 if cmd in (r"\text", r"\mathrm", r"\rm", r"\operatorname"):
                     grp, i = _read_braced_group(expr, i)
                     out.append(f'<span class="math-rm">{html.escape(grp)}</span>')
                     continue
                 if cmd in (r"\mathbf", r"\boldsymbol", r"\bm"):
                     grp, i = _read_braced_group(expr, i)
-                    out.append(f'<strong class="math-rm">{render_latex_expr(grp)}</strong>')
+                    out.append(f'<strong class="math-rm">{render_latex_expr(grp, alphabet=alphabet)}</strong>')
                     continue
                 if cmd in (r"\bar", r"\overline"):
                     grp, i = _read_braced_group(expr, i)
-                    out.append(f'<span style="text-decoration:overline">{render_latex_expr(grp)}</span>')
+                    out.append(f'<span style="text-decoration:overline">{render_latex_expr(grp, alphabet=alphabet)}</span>')
+                    continue
+                if cmd == r"\underline":
+                    grp, i = _read_braced_group(expr, i)
+                    out.append(f'<span style="text-decoration:underline">{render_latex_expr(grp, alphabet=alphabet)}</span>')
                     continue
                 if cmd == r"\hat":
                     grp, i = _read_braced_group(expr, i)
-                    out.append(f'{render_latex_expr(grp)}\u0302')
+                    out.append(f'{render_latex_expr(grp, alphabet=alphabet)}\u0302')
                     continue
                 if cmd == r"\tilde":
                     grp, i = _read_braced_group(expr, i)
-                    out.append(f'{render_latex_expr(grp)}\u0303')
+                    out.append(f'{render_latex_expr(grp, alphabet=alphabet)}\u0303')
                     continue
                 if cmd == r"\vec":
                     grp, i = _read_braced_group(expr, i)
-                    out.append(f'<strong class="math-rm">{render_latex_expr(grp)}</strong>')
+                    out.append(f'<strong class="math-rm">{render_latex_expr(grp, alphabet=alphabet)}</strong>')
+                    continue
+                if cmd in _MATH_ALPHABETS:
+                    grp, i = _read_braced_group(expr, i)
+                    styled = render_latex_expr(grp, alphabet=_MATH_ALPHABETS[cmd])
+                    out.append(f'<span class="math-rm">{styled}</span>')
+                    continue
+                if cmd == r"\dot":
+                    grp, i = _read_braced_group(expr, i)
+                    out.append(f'{render_latex_expr(grp, alphabet=alphabet)}\u0307')
+                    continue
+                if cmd == r"\ddot":
+                    grp, i = _read_braced_group(expr, i)
+                    out.append(f'{render_latex_expr(grp, alphabet=alphabet)}\u0308')
                     continue
                 if cmd in (r"\frac", r"\dfrac", r"\tfrac"):
                     num, i = _read_braced_group(expr, i)
                     den, i = _read_braced_group(expr, i)
                     out.append(
                         f'<span class="math-frac">'
-                        f'<span class="math-num">{render_latex_expr(num)}</span>'
-                        f'<span class="math-den">{render_latex_expr(den)}</span>'
+                        f'<span class="math-num">{render_latex_expr(num, alphabet=alphabet)}</span>'
+                        f'<span class="math-den">{render_latex_expr(den, alphabet=alphabet)}</span>'
                         f"</span>"
                     )
                     continue
                 if cmd == r"\sqrt":
                     grp, i = _read_braced_group(expr, i)
-                    out.append(f'<span class="math-sqrt">√<span class="math-rad">{render_latex_expr(grp)}</span></span>')
+                    radicand = render_latex_expr(grp, alphabet=alphabet)
+                    out.append(f'<span class="math-sqrt">√<span class="math-rad">{radicand}</span></span>')
                     continue
                 if cmd in LATEX_SYMBOLS:
                     sym = LATEX_SYMBOLS[cmd]
@@ -245,17 +410,17 @@ def render_latex_expr(expr: str) -> str:
 
         if ch == "_":
             grp, i = _read_braced_group(expr, i + 1)
-            out.append(f"<sub>{render_latex_expr(grp)}</sub>")
+            out.append(f"<sub>{render_latex_expr(grp, alphabet=alphabet)}</sub>")
             continue
 
         if ch == "^":
             grp, i = _read_braced_group(expr, i + 1)
-            out.append(f"<sup>{render_latex_expr(grp)}</sup>")
+            out.append(f"<sup>{render_latex_expr(grp, alphabet=alphabet)}</sup>")
             continue
 
         if ch == "{":
             grp, i = _read_braced_group(expr, i)
-            out.append(render_latex_expr(grp))
+            out.append(render_latex_expr(grp, alphabet=alphabet))
             continue
 
         if ch in ("+", "-", "=", "<", ">"):
@@ -269,14 +434,16 @@ def render_latex_expr(expr: str) -> str:
             while j < n and expr[j].isalpha():
                 j += 1
             word = expr[i:j]
-            if len(word) == 1:
+            if alphabet is not None:
+                out.append(html.escape(word.translate(alphabet)))
+            elif len(word) == 1:
                 out.append(f'<var class="math-var">{html.escape(word)}</var>')
             else:
                 out.append(f'<span class="math-rm">{html.escape(word)}</span>')
             i = j
             continue
 
-        out.append(html.escape(ch))
+        out.append(html.escape(ch.translate(alphabet) if alphabet is not None else ch))
         i += 1
 
     return re.sub(r"\s{2,}", " ", "".join(out)).strip()
