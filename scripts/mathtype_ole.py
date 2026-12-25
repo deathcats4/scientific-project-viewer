@@ -5,7 +5,7 @@ Uses pure-Python CFBF/OLE2 parsing to extract the 'Equation Native' MTEF stream.
 When 64-bit MathType MT6.dll is installed on Windows, it can convert equations
 through MT6.dll; when MT6.dll is unavailable (including Windows without MathType,
 macOS, and Linux), it automatically falls back to a built-in pure-Python
-MTEF v5/v3 -> LaTeX parser with zero external dependencies.
+MTEF v5 / v3 -> LaTeX parser with zero external dependencies.
 """
 
 from __future__ import annotations
@@ -30,7 +30,7 @@ _MEM_CACHE: dict[str, str] | None = None
 
 def _cache_path() -> Path:
     base = os.environ.get("LOCALAPPDATA") or os.environ.get("XDG_CACHE_HOME") or str(Path.home())
-    return Path(base) / "scientific-project-viewer" / "cache" / "mathtype_latex_v3.json"
+    return Path(base) / "scientific-project-viewer" / "cache" / "mathtype_latex_v4.json"
 
 
 def _load_cache() -> dict[str, str]:
@@ -154,6 +154,18 @@ def extract_mtef_from_ole(ole_bytes: bytes) -> bytes | None:
 # Pure-Python MTEF v5 / v3 -> LaTeX Parser (zero external dependencies)
 # =============================================================================
 
+# MathType built-in logical typeface styles (after unbiasing raw_byte - 128)
+_FN_TEXT = 1
+_FN_FUNCTION = 2
+_FN_VARIABLE = 3
+_FN_LCGREEK = 4
+_FN_UCGREEK = 5
+_FN_SYMBOL = 6
+_FN_VECTOR = 7
+_FN_NUMBER = 8
+_FN_MTEXTRA = 11
+_FN_SPACE = 24
+
 _MTCODE_TO_LATEX: dict[int, str] = {
     0x0025: r"\%",
     0x0026: r"\&",
@@ -242,6 +254,7 @@ _MTCODE_TO_LATEX: dict[int, str] = {
     0x2190: r"\leftarrow ",
     0x2192: r"\rightarrow ",
     0x2194: r"\leftrightarrow ",
+    0x21A6: r"\mapsto ",
     0x21D0: r"\Leftarrow ",
     0x21D2: r"\Rightarrow ",
     0x21D4: r"\Leftrightarrow ",
@@ -275,7 +288,10 @@ _MTCODE_TO_LATEX: dict[int, str] = {
     0x222C: r"\iint ",
     0x222D: r"\iiint ",
     0x222E: r"\oint ",
+    0x2234: r"\therefore ",
+    0x2235: r"\because ",
     0x223C: r"\sim ",
+    0x2243: r"\simeq ",
     0x2245: r"\cong ",
     0x2248: r"\approx ",
     0x2260: r"\neq ",
@@ -284,18 +300,29 @@ _MTCODE_TO_LATEX: dict[int, str] = {
     0x2265: r"\geq ",
     0x226A: r"\ll ",
     0x226B: r"\gg ",
+    0x227A: r"\prec ",
+    0x227B: r"\succ ",
     0x2282: r"\subset ",
     0x2283: r"\supset ",
     0x2286: r"\subseteq ",
     0x2287: r"\supseteq ",
+    0x2295: r"\oplus ",
+    0x2297: r"\otimes ",
     0x22A5: r"\perp ",
     0x22C5: r"\cdot ",
+    0x22EE: r"\vdots ",
     0x22EF: r"\cdots ",
+    0x22F1: r"\ddots ",
+    0x2308: r"\lceil ",
+    0x2309: r"\rceil ",
+    0x230A: r"\lfloor ",
+    0x230B: r"\rfloor ",
     0x2329: r"\langle ",
     0x232A: r"\rangle ",
     0x27E8: r"\langle ",
     0x27E9: r"\rangle ",
-    # Common MathType PUA spaces / symbols
+    # Common MathType PUA spaces / symbols (MTCode E9xx/EBxx/EFxx/F0xx)
+    0xE90B: r"\Delta ",
     0xEB01: " ",
     0xEB02: r"\,",
     0xEB04: r"\;",
@@ -306,6 +333,7 @@ _MTCODE_TO_LATEX: dict[int, str] = {
     0xEF03: r"\;",
     0xEF04: r"\quad ",
     0xEF05: r"\qquad ",
+    0xEF06: " ",
     0xF020: " ",
 }
 
@@ -387,6 +415,8 @@ _SYMBOL_FONT_8BIT: dict[int, str] = {
     0xBA: r"\equiv ",
     0xBB: r"\approx ",
     0xBC: r"\ldots ",
+    0xC4: r"\otimes ",
+    0xC5: r"\oplus ",
     0xC6: r"\emptyset ",
     0xC7: r"\cap ",
     0xC8: r"\cup ",
@@ -409,6 +439,32 @@ _SYMBOL_FONT_8BIT: dict[int, str] = {
     0xE5: r"\sum ",
     0xF1: r"\rangle ",
     0xF2: r"\int ",
+}
+
+# Common MT Extra TrueType font code points used by MathType / Equation Editor 3.0
+_MTEXTRA_8BIT: dict[int, str] = {
+    0x23: r"\prime ",
+    0x26: r"\cdot ",
+    0x31: r"\cdots ",
+    0x32: r"\vdots ",
+    0x33: r"\ddots ",
+    0x36: r"\ldots ",
+    0x3C: r"\langle ",
+    0x3E: r"\rangle ",
+    0x43: r"\bigcirc ",
+    0x49: r"\cap ",
+    0x4B: r"\ldots ",
+    0x4C: r"\cdots ",
+    0x4D: r"\vdots ",
+    0x4E: r"\ddots ",
+    0x55: r"\cup ",
+    0x61: r"\mapsto ",
+    0x62: r"\hbar ",
+    0x68: r"\hbar ",
+    0x6C: r"\ell ",
+    0x70: r"\prec ",
+    0x73: r"\succ ",
+    0x74: r"\triangle ",
 }
 
 _KNOWN_FUNCTIONS = frozenset({
@@ -447,9 +503,47 @@ _FENCE_PAIRS: dict[int, tuple[str, str]] = {
     8: ("[", "]"),
 }
 
+# MTEF v3 template selector mapping -> MTEF v5 selector IDs
+_MTEF3_TO_V5_TMPL: dict[int, int] = {
+    0: 0,   # angle
+    1: 1,   # paren
+    2: 2,   # brace
+    3: 3,   # brack
+    4: 4,   # bar
+    5: 5,   # dbar
+    6: 6,   # floor
+    7: 7,   # ceiling
+    8: 8,   # obrack
+    9: 9,   # interval
+    10: 10,  # root
+    11: 11,  # fract
+    12: 12,  # ubar
+    13: 13,  # obar
+    14: 14,  # arrow
+    15: 15,  # integ
+    16: 16,  # sum
+    17: 17,  # prod
+    18: 18,  # coprod
+    19: 19,  # union
+    20: 20,  # inter
+    21: 21,  # intop
+    22: 22,  # sumop
+    23: 23,  # lim
+    24: 24,  # hbrace
+    25: 25,  # hbrack
+    26: 26,  # ldiv
+    27: 27,  # sub
+    28: 28,  # sup
+    29: 29,  # subsup
+    30: 30,  # dirac
+    31: 31,  # vec
+    32: 32,  # hat
+    33: 33,  # arc
+}
+
 
 class _MtefParser:
-    """Bounded recursive-descent parser for MTEF v5 (and basic v3) binary streams."""
+    """Bounded recursive-descent parser for MTEF v5 and MTEF v3 binary streams."""
 
     def __init__(self, data: bytes) -> None:
         self.data = data
@@ -497,6 +591,7 @@ class _MtefParser:
         return raw.decode("latin-1", errors="ignore")
 
     def _skip_nudge(self) -> None:
+        # Small nudge: 2 bytes biased by +128; large nudge: (0x80, 0x80) followed by int16 dx, int16 dy
         dx = self._u8()
         dy = self._u8()
         if dx == 128 and dy == 128:
@@ -507,8 +602,6 @@ class _MtefParser:
         count = self._u8()
         if count == 0:
             return
-        # Each dimension is nibble-encoded and terminated by 0x0F.
-        # Two nibbles per byte (high nibble first); trailing odd nibble padded to byte boundary.
         remaining = count
         while remaining > 0:
             b = self._u8()
@@ -533,7 +626,7 @@ class _MtefParser:
         self._skip_dim_array()  # spaces
         n_styles = self._u8()
         for _ in range(n_styles):
-            font_idx = self._u8()
+            font_idx = self._uint_mtef()
             if font_idx != 0:
                 self._u8()  # char_style
 
@@ -548,11 +641,12 @@ class _MtefParser:
             self._u8()
 
     def _skip_color_def(self) -> None:
+        # MTEF 5 COLOR_DEF options: 0x01 = CMYK (4 comps, else RGB 3 comps), 0x02 = SPOT, 0x04 = NAME
         opts = self._u8()
         n_comps = 4 if (opts & 0x01) else 3
         for _ in range(n_comps):
             self._u16()
-        if opts & 0x02:
+        if opts & 0x04:
             self._cstr()
 
     def _read_tag_and_opts(self) -> tuple[int, int]:
@@ -562,41 +656,67 @@ class _MtefParser:
             if tag in (1, 2, 3, 4, 5, 6):
                 return tag, self._u8()
             return tag, 0
-        # MTEF v3 packs option bits in the upper nibble of the tag byte.
+        # MTEF v3 packs option flags in the upper nibble of the tag byte.
         return raw & 0x0F, (raw >> 4) & 0x0F
 
+    def _resolve_font_name(self, typeface: int) -> str:
+        if typeface < 0:
+            return self.fonts.get(-typeface, "").lower()
+        if typeface in self.font_styles:
+            fidx, _ = self.font_styles[typeface]
+            return self.fonts.get(fidx, "").lower()
+        return ""
+
     def _decode_char(self, mtcode: int | None, font_pos: int | None, typeface: int) -> str:
-        # Resolve MTCode (Unicode / MathType PUA) first
+        if typeface == _FN_SPACE:
+            return " "
+        font_name = self._resolve_font_name(typeface)
+
+        # Resolve MTCode (Unicode / MathType PUA) first when available
         if mtcode is not None and mtcode != 0:
             if mtcode in _MTCODE_TO_LATEX:
                 return _MTCODE_TO_LATEX[mtcode]
             if 0x20 <= mtcode <= 0x7E:
+                if typeface in (_FN_LCGREEK, _FN_UCGREEK, _FN_SYMBOL) and "symbol" in font_name:
+                    sym = _SYMBOL_FONT_8BIT.get(mtcode)
+                    if sym:
+                        return sym
                 return chr(mtcode)
             if 0x00A1 <= mtcode <= 0x2FFF or 0x3000 <= mtcode <= 0x9FFF:
                 return chr(mtcode)
             if 0xF020 <= mtcode <= 0xF0FF:
-                sym = _SYMBOL_FONT_8BIT.get(mtcode & 0xFF)
+                code8 = mtcode & 0xFF
+                if typeface == _FN_MTEXTRA or "extra" in font_name:
+                    sym = _MTEXTRA_8BIT.get(code8)
+                    if sym:
+                        return sym
+                sym = _SYMBOL_FONT_8BIT.get(code8)
                 if sym:
                     return sym
+
+        # Resolve 8-bit / 16-bit font position (used when NO_MTCODE is set or in MTEF v3)
         if font_pos is not None:
-            font_name = ""
-            if typeface < 0:
-                font_name = self.fonts.get(-typeface, "").lower()
-            elif typeface > 128:
-                font_name = self.fonts.get(typeface - 128, "").lower()
-            if "symbol" in font_name or font_pos >= 0x80:
-                sym = _SYMBOL_FONT_8BIT.get(font_pos)
+            if font_pos in _MTCODE_TO_LATEX and font_pos > 0xFF:
+                return _MTCODE_TO_LATEX[font_pos]
+            code8 = font_pos & 0xFF
+            if typeface == _FN_MTEXTRA or "extra" in font_name:
+                sym = _MTEXTRA_8BIT.get(code8)
                 if sym:
                     return sym
-            if 0x20 <= font_pos <= 0x7E:
-                return chr(font_pos)
+            if typeface in (_FN_LCGREEK, _FN_UCGREEK, _FN_SYMBOL) or "symbol" in font_name or code8 >= 0x80:
+                sym = _SYMBOL_FONT_8BIT.get(code8)
+                if sym:
+                    return sym
+            if 0x20 <= code8 <= 0x7E:
+                return chr(code8)
         return ""
 
-    def _parse_char(self, opts: int, depth: int) -> tuple[str, bool]:
+    def _parse_char(self, opts: int, depth: int) -> tuple[str, str]:
         if opts & 0x08:
             self._skip_nudge()
         tf_raw = self._u8()
-        typeface = tf_raw - 256 if tf_raw >= 128 else tf_raw
+        # Official MTEF spec: typeface byte is biased by +128 (positive = built-in style 1..24, negative = -font_def_idx)
+        typeface = tf_raw - 128
         mtcode: int | None = None
         font_pos: int | None = None
         if self.version >= 5:
@@ -607,13 +727,21 @@ class _MtefParser:
             if opts & 0x10:
                 font_pos = self._u16()
         else:
-            font_pos = self._u8()
+            # MTEF v3 CHAR stores 16-bit character code (low byte = char, high byte = 0 or platform ext)
+            code16 = self._u16()
+            if code16 > 0xFF:
+                mtcode = code16
+            else:
+                font_pos = code16
 
         ch = self._decode_char(mtcode, font_pos, typeface)
         is_func_start = bool(opts & 0x02) if self.version >= 5 else False
 
+        # Apply vector/bold style for fnVECTOR when single alphanumeric symbol
+        if typeface == _FN_VECTOR and ch and len(ch.strip()) == 1 and ch.strip().isalnum():
+            ch = f"\\mathbf{{{ch.strip()}}}"
+
         if opts & 0x01:
-            # Read embellishment list until END(0)
             embells: list[int] = []
             while self.pos < self.n and len(embells) < 16:
                 etag, eopts = self._read_tag_and_opts()
@@ -624,7 +752,6 @@ class _MtefParser:
                         self._skip_nudge()
                     embells.append(self._u8())
                 else:
-                    # Unexpected non-embell record; stop embellishment loop cleanly
                     break
             for emb in embells:
                 wrap = _EMBELL_WRAP.get(emb)
@@ -632,7 +759,11 @@ class _MtefParser:
                     pre, suf = wrap
                     ch = f"{pre}{ch.strip()}{suf}"
 
-        return ch, is_func_start
+        if is_func_start or typeface == _FN_FUNCTION:
+            return "func_char", ch
+        if typeface == _FN_TEXT and ch and (ch.isalnum() or ch in " -/"):
+            return "text_char", ch
+        return "char", ch
 
     def _parse_object_list(self, depth: int) -> list[tuple[str, str]]:
         """Parse objects until END(0). Returns list of (kind, latex_text) tuples."""
@@ -650,11 +781,11 @@ class _MtefParser:
                 line_txt = self._parse_line(opts, depth + 1)
                 items.append(("line", line_txt))
             elif tag == 2:  # CHAR
-                ch, is_func = self._parse_char(opts, depth + 1)
-                items.append(("func_char" if is_func else "char", ch))
+                ckind, ch = self._parse_char(opts, depth + 1)
+                items.append((ckind, ch))
             elif tag == 3:  # TMPL
-                t_txt = self._parse_tmpl(opts, depth + 1)
-                items.append(("tmpl", t_txt))
+                t_kind, t_txt = self._parse_tmpl(opts, depth + 1)
+                items.append((t_kind, t_txt))
             elif tag == 4:  # PILE
                 p_txt = self._parse_pile(opts, depth + 1)
                 items.append(("pile", p_txt))
@@ -667,10 +798,15 @@ class _MtefParser:
                 self._u8()
             elif tag == 7:  # RULER
                 self._skip_ruler()
-            elif tag == 8:  # FONT_STYLE_DEF
-                fidx = self._uint_mtef()
-                cstyle = self._u8()
-                self.font_styles[len(self.font_styles) + 1] = (fidx, cstyle)
+            elif tag == 8:  # FONT_STYLE_DEF (v5) / FONT (v3)
+                if self.version >= 5:
+                    fidx = self._uint_mtef()
+                    cstyle = self._u8()
+                    self.font_styles[len(self.font_styles) + 1] = (fidx, cstyle)
+                else:
+                    tf_idx = self._u8()
+                    fname = self._cstr()
+                    self.fonts[tf_idx] = fname
             elif tag == 9:  # SIZE
                 self._skip_size()
             elif tag in (10, 11, 12, 13, 14):  # FULL, SUB, SUB2, SYM, SUBSYM
@@ -688,29 +824,46 @@ class _MtefParser:
             elif tag == 19:  # ENCODING_DEF
                 self._cstr()
             else:
-                # Unknown/FUTURE record: stop current list safely to avoid desync
                 break
         return items
 
     def _join_line_items(self, items: list[tuple[str, str]]) -> str:
-        """Assemble line items, recognizing math function names like sin/cos/log."""
+        """Assemble line items, recognizing math functions, text runs, and pre-scripts."""
         out: list[str] = []
         i = 0
         m = len(items)
         while i < m:
             kind, val = items[i]
-            if kind == "func_char" and val.isalpha():
+            # Recognize function runs (either marked func_char or fnFUNCTION letters)
+            if kind == "func_char" and len(val) == 1 and val.isalpha():
                 word = [val]
                 j = i + 1
-                while j < m and items[j][0] == "char" and len(items[j][1]) == 1 and items[j][1].isalpha():
+                while j < m and items[j][0] in ("func_char", "char") and len(items[j][1]) == 1 and items[j][1].isalpha():
                     word.append(items[j][1])
                     j += 1
                 joined = "".join(word)
                 if joined in _KNOWN_FUNCTIONS:
                     out.append(f"\\{joined} ")
                 else:
-                    out.append(joined)
+                    out.append(f"\\mathrm{{{joined}}}")
                 i = j
+                continue
+            # Group multi-character fnTEXT runs into \text{...}
+            if kind == "text_char":
+                run = [val]
+                j = i + 1
+                while j < m and items[j][0] == "text_char":
+                    run.append(items[j][1])
+                    j += 1
+                joined = "".join(run).strip()
+                if joined:
+                    out.append(f"\\text{{{joined}}}" if len(joined) >= 2 else joined)
+                i = j
+                continue
+            # Handle pre-script template attaching before the following base token
+            if kind == "prescript" and val:
+                out.append(f"{{}}{val}")
+                i += 1
                 continue
             if val:
                 out.append(val)
@@ -723,7 +876,6 @@ class _MtefParser:
         if opts & 0x04:
             self._i16()  # line spacing
         if opts & 0x02:
-            # RULER record follows (including its tag byte 7 in MTEF 5)
             rtag = self._u8()
             if rtag == 7:
                 self._skip_ruler()
@@ -767,24 +919,27 @@ class _MtefParser:
             row_cells = cells[r * cols:(r + 1) * cols]
             if row_cells:
                 grid_rows.append(" & ".join(row_cells))
-        return " ; ".join(grid_rows) if len(grid_rows) == 1 else r" \\ ".join(grid_rows)
+        inner = r" \\ ".join(grid_rows)
+        return f"\\begin{{matrix}}{inner}\\end{{matrix}}"
 
-    def _parse_tmpl(self, opts: int, depth: int) -> str:
+    def _parse_tmpl(self, opts: int, depth: int) -> tuple[str, str]:
         if opts & 0x08:
             self._skip_nudge()
-        selector = self._u8()
+        raw_selector = self._u8()
+        selector = raw_selector if self.version >= 5 else _MTEF3_TO_V5_TMPL.get(raw_selector, raw_selector)
         var_b = self._u8()
-        if var_b & 0x80:
+        if self.version >= 5 and (var_b & 0x80):
             var_b2 = self._u8()
             variation = (var_b & 0x7F) | (var_b2 << 8)
         else:
             variation = var_b
-        _tmpl_opts = self._u8()
+        if self.version >= 5:
+            _tmpl_opts = self._u8()
         raw_children = self._parse_object_list(depth)
 
-        # Separate structural slots (LINE/PILE/MATRIX) from template glyph CHAR records.
-        slots = [val for kind, val in raw_children if kind in ("line", "pile", "matrix")]
-        sym_chars = [val for kind, val in raw_children if kind in ("char", "func_char") and val.strip()]
+        slot_items = [(kind, val) for kind, val in raw_children if kind in ("line", "pile", "matrix")]
+        slots = [val for _, val in slot_items]
+        sym_chars = [val for kind, val in raw_children if kind in ("char", "func_char", "text_char") and val.strip()]
 
         def slot(idx: int) -> str:
             return slots[idx] if idx < len(slots) else ""
@@ -797,30 +952,41 @@ class _MtefParser:
             if not has_left and not has_right:
                 has_left = has_right = True
             body = slot(0)
+            body_kind = slot_items[0][0] if slot_items else ""
+            # Left-only brace around a PILE or MATRIX -> \begin{cases}...\end{cases}
+            if selector == 2 and has_left and not has_right and body_kind == "pile" and body:
+                return "tmpl", f"\\begin{{cases}}{body}\\end{{cases}}"
+            # Paren / bracket / bar around a \begin{matrix}...\end{matrix} -> pmatrix/bmatrix/vmatrix
+            if body.startswith(r"\begin{matrix}") and body.endswith(r"\end{matrix}") and has_left and has_right:
+                env_map = {1: "pmatrix", 2: "Bmatrix", 3: "bmatrix", 4: "vmatrix", 5: "Vmatrix"}
+                if selector in env_map:
+                    env = env_map[selector]
+                    inner = body[len(r"\begin{matrix}"):-len(r"\end{matrix}")]
+                    return "tmpl", f"\\begin{{{env}}}{inner}\\end{{{env}}}"
             l_out = f"\\left{left_sym}" if has_left else ""
             r_out = f"\\right{right_sym}" if has_right else ""
-            return f"{l_out}{body}{r_out}"
+            return "tmpl", f"{l_out}{body}{r_out}"
 
         if selector == 9:  # tmINTERVAL
             l_sym = "[" if (variation & 0x01) else "("
             r_sym = "]" if (variation & 0x02) else ")"
-            return f"{l_sym}{slot(0)}{r_sym}"
+            return "tmpl", f"{l_sym}{slot(0)}{r_sym}"
 
         if selector == 10:  # tmROOT
             rad = slot(0)
             idx = slot(1)
             if (variation & 0x01) and idx:
-                return f"\\sqrt[{idx}]{{{rad}}}"
-            return f"\\sqrt{{{rad}}}"
+                return "tmpl", f"\\sqrt[{idx}]{{{rad}}}"
+            return "tmpl", f"\\sqrt{{{rad}}}"
 
         if selector == 11:  # tmFRACT
-            return f"\\frac{{{slot(0)}}}{{{slot(1)}}}"
+            return "tmpl", f"\\frac{{{slot(0)}}}{{{slot(1)}}}"
 
         if selector == 12:  # tmUBAR
-            return f"\\underline{{{slot(0)}}}"
+            return "tmpl", f"\\underline{{{slot(0)}}}"
 
         if selector == 13:  # tmOBAR
-            return f"\\overline{{{slot(0)}}}"
+            return "tmpl", f"\\overline{{{slot(0)}}}"
 
         if selector == 14:  # tmARROW
             top = slot(0)
@@ -829,12 +995,12 @@ class _MtefParser:
                 r"\leftrightarrow" if (variation & 0x03) == 0x03 else r"\rightarrow"
             )
             if top and bot:
-                return f"{arrow}_{{{bot}}}^{{{top}}}"
+                return "tmpl", f"{arrow}_{{{bot}}}^{{{top}}}"
             if top:
-                return f"{arrow}^{{{top}}}"
+                return "tmpl", f"{arrow}^{{{top}}}"
             if bot:
-                return f"{arrow}_{{{bot}}}"
-            return f"{arrow} "
+                return "tmpl", f"{arrow}_{{{bot}}}"
+            return "tmpl", f"{arrow} "
 
         if selector == 15:  # tmINTEG
             base_kind = variation & 0x03
@@ -849,7 +1015,7 @@ class _MtefParser:
                 op = r"\int"
             main, low, high = slot(0), slot(1), slot(2)
             lim = (f"_{{{low}}}" if low else "") + (f"^{{{high}}}" if high else "")
-            return f"{op}{lim} {main}".strip()
+            return "tmpl", f"{op}{lim} {main}".strip()
 
         if selector in (16, 17, 18, 19, 20, 21, 22):  # Big operators
             op_map = {
@@ -862,27 +1028,33 @@ class _MtefParser:
             op = op_map.get(selector) or (sym_chars[-1].strip() if sym_chars else r"\sum")
             main, low, high = slot(0), slot(1), slot(2)
             lim = (f"_{{{low}}}" if low else "") + (f"^{{{high}}}" if high else "")
-            return f"{op}{lim} {main}".strip()
+            return "tmpl", f"{op}{lim} {main}".strip()
 
         if selector == 23:  # tmLIM
             main, low, high = slot(0), slot(1), slot(2)
             base = main or r"\lim"
             lim = (f"_{{{low}}}" if low else "") + (f"^{{{high}}}" if high else "")
-            return f"{base}{lim}"
+            return "tmpl", f"{base}{lim}"
 
         if selector in (24, 25):  # tmHBRACE / tmHBRACK
             main, label = slot(0), slot(1)
             if label:
-                return f"{main}^{{{label}}}" if (variation & 0x01) else f"{main}_{{{label}}}"
-            return main
+                return "tmpl", f"{main}^{{{label}}}" if (variation & 0x01) else f"{main}_{{{label}}}"
+            return "tmpl", main
+
+        if selector == 26:  # tmLDIV
+            dividend, quotient = slot(0), slot(1)
+            return "tmpl", f"{quotient} / {dividend}".strip(" /")
 
         if selector == 27:  # tmSUB
             sub = slot(0) or slot(1)
-            return f"_{{{sub}}}" if sub else ""
+            kind = "prescript" if (variation & 0x01) else "tmpl"
+            return kind, f"_{{{sub}}}" if sub else ""
 
         if selector == 28:  # tmSUP
             sup = slot(1) or slot(0)
-            return f"^{{{sup}}}" if sup else ""
+            kind = "prescript" if (variation & 0x01) else "tmpl"
+            return kind, f"^{{{sup}}}" if sup else ""
 
         if selector == 29:  # tmSUBSUP
             sub, sup = slot(0), slot(1)
@@ -891,27 +1063,27 @@ class _MtefParser:
                 out += f"_{{{sub}}}"
             if sup:
                 out += f"^{{{sup}}}"
-            return out
+            kind = "prescript" if (variation & 0x01) else "tmpl"
+            return kind, out
 
         if selector == 30:  # tmDIRAC
             left_s, right_s = slot(0), slot(1)
             if left_s and right_s:
-                return f"\\langle {left_s} | {right_s} \\rangle "
+                return "tmpl", f"\\langle {left_s} | {right_s} \\rangle "
             if left_s:
-                return f"\\langle {left_s} |"
-            return f"| {right_s} \\rangle "
+                return "tmpl", f"\\langle {left_s} |"
+            return "tmpl", f"| {right_s} \\rangle "
 
         if selector == 31:  # tmVEC
-            return f"\\vec{{{slot(0)}}}"
+            return "tmpl", f"\\vec{{{slot(0)}}}"
 
         if selector == 32:  # tmHAT
-            return f"\\hat{{{slot(0)}}}"
+            return "tmpl", f"\\hat{{{slot(0)}}}"
 
         if selector in (33, 35, 36):  # tmARC / tmSTRIKE / tmBOX
-            return slot(0)
+            return "tmpl", slot(0)
 
-        # Fallback: concatenate non-empty slots cleanly
-        return " ".join(s for s in slots if s)
+        return "tmpl", " ".join(s for s in slots if s)
 
     def parse(self) -> str:
         if self.n < 6:
@@ -928,7 +1100,7 @@ class _MtefParser:
             _app_key = self._cstr()
             _eq_opts = self._u8()
         items = self._parse_object_list(0)
-        parts = [val for kind, val in items if kind in ("line", "pile", "matrix", "tmpl", "char", "func_char") and val]
+        parts = [val for kind, val in items if kind in ("line", "pile", "matrix", "tmpl", "char", "func_char", "text_char") and val]
         return " ".join(parts).strip()
 
 

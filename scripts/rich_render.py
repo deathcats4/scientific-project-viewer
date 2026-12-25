@@ -93,6 +93,18 @@ LATEX_SYMBOLS = {
     r"\wedge": "∧",
     r"\vee": "∨",
     r"\cong": "≅",
+    r"\simeq": "≃",
+    r"\therefore": "∴",
+    r"\because": "∵",
+    r"\prec": "≺",
+    r"\succ": "≻",
+    r"\oplus": "⊕",
+    r"\otimes": "⊗",
+    r"\mapsto": "↦",
+    r"\vdots": "⋮",
+    r"\ddots": "⋱",
+    r"\triangle": "△",
+    r"\bigcirc": "○",
     r"\supset": "⊃",
     r"\supseteq": "⊇",
     r"\backslash": "\\",
@@ -248,8 +260,59 @@ def _read_braced_group(s: str, pos: int) -> tuple[str, int]:
     return s[pos], pos + 1
 
 
+_MATRIX_ENV_RE = re.compile(
+    r"\\begin\{(cases|matrix|pmatrix|bmatrix|Bmatrix|vmatrix|Vmatrix)\}(.*?)\\end\{\1\}",
+    re.DOTALL,
+)
+_MATRIX_FENCES = {
+    "cases": ("{", ""),
+    "matrix": ("", ""),
+    "pmatrix": ("(", ")"),
+    "bmatrix": ("[", "]"),
+    "Bmatrix": ("{", "}"),
+    "vmatrix": ("|", "|"),
+    "Vmatrix": ("‖", "‖"),
+}
+
+
+def _render_matrix_or_cases(env: str, body: str, alphabet: dict[int, int] | None = None) -> str:
+    rows = [r.strip() for r in re.split(r"\\\\", body) if r.strip()]
+    if not rows:
+        return ""
+    l_fence, r_fence = _MATRIX_FENCES.get(env, ("", ""))
+    tr_html = []
+    for row in rows:
+        cells = [c.strip() for c in row.split("&")]
+        tds = "".join(
+            f'<td style="padding:1px 5px;border:0;text-align:{"left" if env == "cases" else "center"}">'
+            f"{render_latex_expr(c, alphabet=alphabet)}</td>"
+            for c in cells
+        )
+        tr_html.append(f"<tr>{tds}</tr>")
+    tbl = f'<table class="math-grid" style="display:inline-table;vertical-align:middle;border-collapse:collapse;margin:0 2px">{"".join(tr_html)}</table>'
+    left_el = f'<span class="math-fence" style="font-size:1.35em;vertical-align:middle">{html.escape(l_fence)}</span>' if l_fence else ""
+    right_el = f'<span class="math-fence" style="font-size:1.35em;vertical-align:middle">{html.escape(r_fence)}</span>' if r_fence else ""
+    return f'<span class="math-{env}" style="display:inline-flex;align-items:center">{left_el}{tbl}{right_el}</span>'
+
+
 def render_latex_expr(expr: str, *, alphabet: dict[int, int] | None = None) -> str:
     """Recursively render a subset of scientific LaTeX math into clean semantic HTML."""
+    # Support common matrices and piecewise cases natively before falling back to raw code
+    if _MATRIX_ENV_RE.search(expr):
+        parts: list[str] = []
+        cursor = 0
+        for m in _MATRIX_ENV_RE.finditer(expr):
+            if m.start() > cursor:
+                before = expr[cursor:m.start()].strip()
+                if before:
+                    parts.append(render_latex_expr(before, alphabet=alphabet))
+            parts.append(_render_matrix_or_cases(m.group(1), m.group(2), alphabet=alphabet))
+            cursor = m.end()
+        if cursor < len(expr):
+            after = expr[cursor:].strip()
+            if after:
+                parts.append(render_latex_expr(after, alphabet=alphabet))
+        return " ".join(p for p in parts if p)
     if re.search(r"\\(?:begin|binom|underset|overset)\b|\\sqrt\[", expr):
         return f'<code class="math-raw">{html.escape(expr)}</code>'
     out: list[str] = []

@@ -444,6 +444,7 @@ def _extract_docx_para_text(
     p_el: ET.Element,
     ns: dict[str, str],
     ole_latex: dict[str, str] | None = None,
+    ole_stats: dict[str, int] | None = None,
 ) -> str:
     """Read the final text projection, preserving scientific run and formula structure."""
     w_ns = f"{{{ns['w']}}}"
@@ -483,15 +484,26 @@ def _extract_docx_para_text(
                     runs.append(("", " "))
                 runs.append(("math", f"${formula}$"))
             return
-        if el.tag == f"{w_ns}object" and ole_latex:
+        if el.tag in (f"{w_ns}object", f"{w_ns}pict"):
             ole_el = el.find(f".//{o_ns}OLEObject")
             if ole_el is not None:
+                prog_id = (ole_el.attrib.get("ProgID") or "").lower()
                 rid = ole_el.attrib.get(r_id_attr, "")
-                formula = ole_latex.get(rid, "")
-                if formula:
-                    if runs and runs[-1][0] == "math":
-                        runs.append(("", " "))
-                    runs.append(("math", f"${formula}$"))
+                is_equation = prog_id.startswith("equation.") or (ole_latex is not None and rid in ole_latex)
+                if is_equation:
+                    if ole_stats is not None:
+                        ole_stats["total"] = ole_stats.get("total", 0) + 1
+                    formula = (ole_latex or {}).get(rid, "")
+                    if formula:
+                        if ole_stats is not None:
+                            ole_stats["converted"] = ole_stats.get("converted", 0) + 1
+                        if runs and runs[-1][0] == "math":
+                            runs.append(("", " "))
+                        runs.append(("math", f"${formula}$"))
+                    else:
+                        if ole_stats is not None:
+                            ole_stats["unparsed"] = ole_stats.get("unparsed", 0) + 1
+                        runs.append(("", "[MathType公式]"))
             return
         if el.tag in text_tags and el.text:
             runs.append((script, el.text))
@@ -523,13 +535,14 @@ def _extract_docx_table_md(
     tbl_el: ET.Element,
     ns: dict[str, str],
     ole_latex: dict[str, str] | None = None,
+    ole_stats: dict[str, int] | None = None,
 ) -> str | None:
     """Convert a Word <w:tbl> into a clean Markdown booktabs table block."""
     rows: list[list[str]] = []
     for tr in tbl_el.findall("./w:tr", ns):
         cells: list[str] = []
         for tc in tr.findall("./w:tc", ns):
-            p_texts = [_extract_docx_para_text(p, ns, ole_latex=ole_latex) for p in tc.findall(".//w:p", ns)]
+            p_texts = [_extract_docx_para_text(p, ns, ole_latex=ole_latex, ole_stats=ole_stats) for p in tc.findall(".//w:p", ns)]
             val = " ".join(t for t in p_texts if t).replace("|", r"\|")
             cells.append(val)
         if any(c.strip() for c in cells):
@@ -731,13 +744,14 @@ def extract_docx_text_with_reason(path: Path) -> tuple[str | None, dict[str, Any
                 yield el
 
     disp_eq_re = re.compile(r"^\$([^$\n]+)\$\s*(?:[\(（]\s*([A-Za-z0-9.\-]+)\s*[\)）])?$")
+    ole_stats: dict[str, int] = {}
     for child in blocks_in(body):
         if child.tag == f"{OMML_NAMESPACE}oMathPara":
-            line = _extract_docx_para_text(child, ns, ole_latex=ole_latex)
+            line = _extract_docx_para_text(child, ns, ole_latex=ole_latex, ole_stats=ole_stats)
             if line:
                 blocks.append(f"$${line[1:-1]}$$")
         elif child.tag == f"{w_ns}p":
-            line = _extract_docx_para_text(child, ns, ole_latex=ole_latex)
+            line = _extract_docx_para_text(child, ns, ole_latex=ole_latex, ole_stats=ole_stats)
             if not line:
                 continue
             pstyle = child.find("./w:pPr/w:pStyle", ns)
@@ -775,7 +789,7 @@ def extract_docx_text_with_reason(path: Path) -> tuple[str | None, dict[str, Any
                 else:
                     blocks.append(line)
         elif child.tag == f"{w_ns}tbl":
-            tbl_md = _extract_docx_table_md(child, ns, ole_latex=ole_latex)
+            tbl_md = _extract_docx_table_md(child, ns, ole_latex=ole_latex, ole_stats=ole_stats)
             if tbl_md:
                 blocks.append(tbl_md)
     if not blocks:
@@ -3624,8 +3638,10 @@ def analyze_project(
         embedded=embedded,
     )
 
-    # Surface native Word review comments when active manuscript is .docx
+    # Surface native Word review comments and any unparsed MathType OLE placeholders
     docx_comments: list[DecisionItem] = []
+    read_warnings: list[str] = []
+    file_status: list[dict[str, Any]] = list(meta.get("selection_notices") or [])
     for e in active.values():
         if e.ext == ".docx":
             docx_comments.extend(extract_docx_comments_safe(e.abs_path))
@@ -3633,8 +3649,20 @@ def analyze_project(
         meta["decisions"] = (meta["decisions"] + docx_comments)[:8]
     fig_diagnostics["docx_comments_count"] = len(docx_comments)
 
-    read_warnings: list[str] = []
-    file_status: list[dict[str, Any]] = list(meta.get("selection_notices") or [])
+    for e, txt_val in zip(active.values(), active_texts):
+        if e.ext == ".docx":
+            placeholder_cnt = txt_val.count("[MathType公式]")
+            if placeholder_cnt:
+                msg = f"{e.rel_path} 中有 {placeholder_cnt} 处 MathType/Equation 公式未能自动解析，已以 [MathType公式] 占位"
+                read_warnings.append(msg)
+                file_status.append({
+                    "scope": "active",
+                    "code": "mathtype_partial_fallback",
+                    "rel": e.rel_path,
+                    "message": msg,
+                    "next_step": "请对照 Word 原稿核查占位处的公式细节（或在装有 MathType 的 Windows 环境下重新扫描）",
+                })
+
     for detail in meta.get("word_index", {}).get("unreadable_details", []):
         file_status.append({
             "scope": "word_scan",
