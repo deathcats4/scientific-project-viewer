@@ -195,6 +195,50 @@ FIGURE_CAPTION_RE = re.compile(
     r"(?!\s*[-–—−]\s*S?\d)(?=\s+\S|[:：.。|—–-])",
     re.IGNORECASE,
 )
+_FIGURE_CAPTION_DELIM_RE = re.compile(r"^\s*[:：.。|—–-]")
+_FIGURE_PROSE_LEAD_EN_RE = re.compile(
+    r"^(?:\([a-zA-Z0-9,\s–-]+\)\s+)?(?:"
+    r"shows?|illustrates?|presents?|compares?|depicts?|displays?|summarizes?|demonstrates?|"
+    r"indicates?|reveals?|plots?|lists?|gives?|provides?|describes?|highlights?|outlines?|"
+    r"confirms?|suggests?|contains?|reports?|tracks?|traces?|is|are|was|were|has|have|had|"
+    r"can|could|may|might|will|would|should|also|further|clearly|directly|respectively|and|or"
+    r")\b",
+    re.IGNORECASE,
+)
+_FIGURE_PROSE_LEAD_ZH_RE = re.compile(
+    r"^(?:展示了?|显示了?|给出了?|对比了?|说明了?|反映了?|描绘了?|呈现了?|总结了?|揭示了?|"
+    r"表明了?|列出了?|统计了?|汇总了?|绘制了?|可见|所示|"
+    r"分别(?:展示|显示|给出|对比|说明)|进一步(?:展示|显示|说明)|直观地?(?:展示|显示)|"
+    r"中(?:可见|显示|表明|展示|给出))"
+)
+_TOC_SEC_RE = re.compile(r"(?:目录|插图清单|附表清单|list\s+of\s+figures|table\s+of\s+contents)", re.IGNORECASE)
+_TOC_TAIL_RE = re.compile(r"(?:[^\da-zA-Z.]|\s)\d{1,4}$")
+
+
+def _score_figure_caption(
+    txt: str,
+    match: re.Match[str],
+    sec_is_toc: bool = False,
+    expected_caption: str = "",
+) -> int:
+    """Return caption confidence score (0 = TOC or prose reference, 1..3 = formal caption)."""
+    stripped = txt.strip()
+    if sec_is_toc or _TOC_TAIL_RE.search(stripped):
+        return 0
+    if expected_caption and stripped == expected_caption.strip():
+        return 3
+    rest = stripped[match.end():]
+    has_delim = bool(_FIGURE_CAPTION_DELIM_RE.match(rest))
+    if not has_delim:
+        after = rest.lstrip()
+        if not after:
+            return 0
+        if re.match(r"^[a-z]", after):
+            return 0
+        if _FIGURE_PROSE_LEAD_EN_RE.match(after) or _FIGURE_PROSE_LEAD_ZH_RE.match(after):
+            return 0
+        return 1
+    return 2
 
 
 # =============================================================================
@@ -299,6 +343,7 @@ class FigureItem:
     full_src: str = ""
     versions: list[FigureVersion] = dataclasses.field(default_factory=list)
     embedded: bool = False
+    caption_text: str = ""
 
 
 @dataclasses.dataclass
@@ -536,31 +581,88 @@ def _parse_docx_style_levels(zf: zipfile.ZipFile, ns: dict[str, str], w_ns: str)
     return resolved
 
 
-def extract_docx_text_safe(path: Path) -> str | None:
-    """Bounded stdlib extractor for .docx body paragraphs, tables, and tracked insertions."""
+def extract_docx_text_with_reason(path: Path) -> tuple[str | None, dict[str, Any] | None]:
+    """Bounded stdlib extractor for .docx body paragraphs, tables, and tracked insertions with structured failure diagnosis."""
     ns = {"w": "http://schemas.openxmlformats.org/wordprocessingml/2006/main"}
     w_ns = f"{{{ns['w']}}}"
     style_levels: dict[str, int] = {}
     try:
-        if path.stat().st_size > MAX_DOCX_BYTES:
-            return None
+        file_size = path.stat().st_size
+    except OSError:
+        return None, {
+            "code": "io_error",
+            "reason": "文件无法读取（可能已移动、被占用或权限不足）",
+            "next_step": "请确认文件存在且未被其他程序独占锁定，或通过 --manuscript 指定有效稿件",
+            "size_bytes": None,
+            "limit_bytes": MAX_DOCX_BYTES,
+        }
+    if file_size > MAX_DOCX_BYTES:
+        mb = file_size / (1024 * 1024)
+        return None, {
+            "code": "size_limit_exceeded",
+            "reason": f"DOCX 文件体积 {mb:.1f} MiB 超过 50 MiB 读取上限",
+            "next_step": "请在 Word 中压缩图片后另存为 50 MiB 以内的副本，或拆分不含高清原图的审阅稿后重新扫描",
+            "size_bytes": file_size,
+            "limit_bytes": MAX_DOCX_BYTES,
+        }
+    xml_limit = 5 * 1024 * 1024
+    try:
         with zipfile.ZipFile(path, "r") as zf:
             if "word/document.xml" not in zf.namelist():
-                return None
+                return None, {
+                    "code": "corrupt_or_invalid_docx",
+                    "reason": "DOCX 缺少正文 word/document.xml（非标准 DOCX 或包结构不完整）",
+                    "next_step": "请用 Word 打开确认是否能正常读取并重新另存为 .docx，排查旧版 .doc 改后缀或加密文档",
+                    "size_bytes": file_size,
+                    "limit_bytes": MAX_DOCX_BYTES,
+                }
             info = zf.getinfo("word/document.xml")
-            if info.file_size > 5 * 1024 * 1024:
-                return None
+            if info.file_size > xml_limit:
+                xml_mb = info.file_size / (1024 * 1024)
+                return None, {
+                    "code": "xml_size_limit_exceeded",
+                    "reason": f"正文 word/document.xml 解压后 {xml_mb:.1f} MiB 超过 5 MiB 上限",
+                    "next_step": "请检查是否包含大量修订历史或冗余 XML，在 Word 中清理或另存精简副本后重扫",
+                    "size_bytes": info.file_size,
+                    "limit_bytes": xml_limit,
+                }
             xml_bytes = zf.read(info)
             style_levels = _parse_docx_style_levels(zf, ns, w_ns)
         if b"<!DOCTYPE" in xml_bytes[:1024] or b"<!ENTITY" in xml_bytes[:1024]:
-            return None
+            return None, {
+                "code": "corrupt_or_invalid_docx",
+                "reason": "正文 XML 包含不支持的 DTD/ENTITY 声明，已按安全策略拒绝解析",
+                "next_step": "请用 Word 重新另存为标准 .docx 文件后重新扫描",
+                "size_bytes": file_size,
+                "limit_bytes": MAX_DOCX_BYTES,
+            }
         root_el = ET.fromstring(xml_bytes)
-    except (OSError, zipfile.BadZipFile, ET.ParseError, KeyError, RuntimeError):
-        return None
+    except (zipfile.BadZipFile, ET.ParseError, KeyError, RuntimeError):
+        return None, {
+            "code": "corrupt_or_invalid_docx",
+            "reason": "正文 XML 不可读或 DOCX 压缩包已损坏",
+            "next_step": "请用 Word 打开该文件检查是否损坏或受密码保护，修复并重新另存为 .docx 后重扫",
+            "size_bytes": file_size,
+            "limit_bytes": MAX_DOCX_BYTES,
+        }
+    except OSError:
+        return None, {
+            "code": "io_error",
+            "reason": "读取 DOCX 时发生系统 I/O 错误",
+            "next_step": "请关闭占用该文件的程序或检查磁盘/权限后重试",
+            "size_bytes": file_size,
+            "limit_bytes": MAX_DOCX_BYTES,
+        }
 
     body = root_el.find("./w:body", ns)
     if body is None:
-        return None
+        return None, {
+            "code": "corrupt_or_invalid_docx",
+            "reason": "正文 XML 缺少 w:body 节点，无法提取文字",
+            "next_step": "请用 Word 重新另存为标准 .docx 后重扫",
+            "size_bytes": file_size,
+            "limit_bytes": MAX_DOCX_BYTES,
+        }
 
     blocks: list[str] = []
     def blocks_in(parent: ET.Element, depth: int = 0):
@@ -614,7 +716,21 @@ def extract_docx_text_safe(path: Path) -> str | None:
             tbl_md = _extract_docx_table_md(child, ns)
             if tbl_md:
                 blocks.append(tbl_md)
-    return "\n\n".join(blocks) if blocks else None
+    if not blocks:
+        return None, {
+            "code": "empty_body",
+            "reason": "未提取到正文文字（可能仅含扫描图片或为空白文档）",
+            "next_step": "当前扫描不做 OCR；请确认原稿含可编辑正文，或直接对照 Word 原件",
+            "size_bytes": file_size,
+            "limit_bytes": MAX_DOCX_BYTES,
+        }
+    return "\n\n".join(blocks), None
+
+
+def extract_docx_text_safe(path: Path) -> str | None:
+    """Bounded stdlib extractor for .docx body paragraphs, tables, and tracked insertions."""
+    text, _ = extract_docx_text_with_reason(path)
+    return text
 
 
 def extract_docx_comments_safe(path: Path) -> list[DecisionItem]:
@@ -715,14 +831,65 @@ def read_tex_with_includes(
     return "\n".join(out_lines)
 
 
-def read_manuscript_text(root: Path, path: Path, used_deps: set[str] | None = None) -> str | None:
-    """Unified safe manuscript text reader across Markdown, multi-file LaTeX, plain text, and DOCX."""
+def read_manuscript_text_with_reason(
+    root: Path, path: Path, used_deps: set[str] | None = None
+) -> tuple[str | None, dict[str, Any] | None]:
+    """Unified safe manuscript text reader returning (text, failure_detail)."""
     ext = path.suffix.lower()
     if ext == ".docx":
-        return extract_docx_text_safe(path)
+        return extract_docx_text_with_reason(path)
     if ext == ".tex":
-        return read_tex_with_includes(root, path, used_deps=used_deps)
-    return safe_read_text(path)
+        txt = read_tex_with_includes(root, path, used_deps=used_deps)
+    else:
+        txt = safe_read_text(path)
+    if txt is not None:
+        return txt, None
+    try:
+        st = path.stat()
+    except OSError:
+        return None, {
+            "code": "io_error",
+            "reason": "原稿文件不存在或无法读取",
+            "next_step": "请检查路径是否移动或删除，必要时通过 --manuscript / --baseline 重新指定",
+            "size_bytes": None,
+            "limit_bytes": MAX_READ_BYTES,
+        }
+    if st.st_size > MAX_READ_BYTES:
+        mb = st.st_size / (1024 * 1024)
+        return None, {
+            "code": "size_limit_exceeded",
+            "reason": f"文本文件体积 {mb:.1f} MiB 超过 4 MiB 读取上限",
+            "next_step": "请精简或拆分过大的文本稿件后重新扫描",
+            "size_bytes": st.st_size,
+            "limit_bytes": MAX_READ_BYTES,
+        }
+    return None, {
+        "code": "io_error",
+        "reason": "无法读取原稿正文（可能编码异常或被占用）",
+        "next_step": "请确认文件为可读 UTF-8/GBK 文本并检查读取权限后重扫",
+        "size_bytes": st.st_size,
+        "limit_bytes": MAX_READ_BYTES,
+    }
+
+
+def read_manuscript_text(root: Path, path: Path, used_deps: set[str] | None = None) -> str | None:
+    """Unified safe manuscript text reader across Markdown, multi-file LaTeX, plain text, and DOCX."""
+    text, _ = read_manuscript_text_with_reason(root, path, used_deps=used_deps)
+    return text
+
+
+def diagnose_manuscript_read_failure(root: Path, path: Path) -> dict[str, Any]:
+    """Classify why a manuscript file failed to produce readable text, with actionable next step."""
+    _, detail = read_manuscript_text_with_reason(root, path)
+    if detail is not None:
+        return detail
+    return {
+        "code": "active_unreadable",
+        "reason": "文稿读取受限（可能超大小上限或格式损坏）",
+        "next_step": "请检查原稿状态或通过 --manuscript / --baseline 重新指定可读稿件",
+        "size_bytes": None,
+        "limit_bytes": None,
+    }
 
 
 def detect_lang_and_count(text: str, name: str) -> tuple[str, int]:
@@ -959,6 +1126,7 @@ def parse_writing_metadata(root: Path) -> dict[str, Any]:
         "companions": [],
         "decisions": [],
         "referenced_names": set(),
+        "missing_anchors": [],
     }
 
     index_path = resolve_safe_in_root(root, "outputs/INDEX.md")
@@ -985,27 +1153,33 @@ def parse_writing_metadata(root: Path) -> dict[str, Any]:
                 if "日常" in line or "唯一入口" in line or "主稿" in line:
                     for pos, t in tick_matches:
                         cand = resolve_safe_in_root(root, t)
+                        is_prev_ref = prev_marker_pos is not None and pos > prev_marker_pos
                         if cand and cand.is_file() and (cand.suffix.lower() in TEXT_EXTS or cand.suffix.lower() == ".docx"):
                             txt = read_manuscript_text(root, cand) or ""
                             real_lang, _ = detect_lang_and_count(txt, cand.name)
                             slot = "anchor_zh" if real_lang == "zh" else "anchor_en"
                             prev_slot = "prev_zh" if real_lang == "zh" else "prev_en"
-                            is_prev_ref = prev_marker_pos is not None and pos > prev_marker_pos
                             if is_prev_ref:
                                 if meta[prev_slot] is None:
                                     meta[prev_slot] = cand.relative_to(root).as_posix()
                             elif meta[slot] is None:
                                 meta[slot] = cand.relative_to(root).as_posix()
+                        elif not is_prev_ref and (Path(t).suffix.lower() in TEXT_EXTS or Path(t).suffix.lower() == ".docx"):
+                            if t not in meta["missing_anchors"]:
+                                meta["missing_anchors"].append(t)
                 elif "中文" in line and ("审阅" in line or "入口" in line):
                     for pos, t in tick_matches:
                         cand = resolve_safe_in_root(root, t)
+                        is_prev_ref = prev_marker_pos is not None and pos > prev_marker_pos
                         if cand and cand.is_file() and (cand.suffix.lower() in TEXT_EXTS or cand.suffix.lower() == ".docx"):
-                            is_prev_ref = prev_marker_pos is not None and pos > prev_marker_pos
                             if is_prev_ref:
                                 if meta["prev_zh"] is None:
                                     meta["prev_zh"] = cand.relative_to(root).as_posix()
                             elif meta["anchor_zh"] is None:
                                 meta["anchor_zh"] = cand.relative_to(root).as_posix()
+                        elif not is_prev_ref and (Path(t).suffix.lower() in TEXT_EXTS or Path(t).suffix.lower() == ".docx"):
+                            if t not in meta["missing_anchors"]:
+                                meta["missing_anchors"].append(t)
                 elif "图件" in line or "figure" in low_line:
                     for t in ticks:
                         cand = resolve_safe_in_root(root, t.rstrip("/"))
@@ -1185,7 +1359,15 @@ def pick_manuscripts(
         txt = read_manuscript_text(root, e.abs_path)
         if not txt:
             if word:
-                words.unreadable.append(e.rel_path)
+                fail_detail = diagnose_manuscript_read_failure(root, e.abs_path)
+                words.add_unreadable(
+                    e.rel_path,
+                    code=fail_detail["code"],
+                    reason=fail_detail["reason"],
+                    next_step=fail_detail["next_step"],
+                    size_bytes=fail_detail.get("size_bytes"),
+                    limit_bytes=fail_detail.get("limit_bytes"),
+                )
             continue
         lang, wc = detect_lang_and_count(txt, e.name)
         e.lang = lang
@@ -1214,6 +1396,15 @@ def pick_manuscripts(
                 active[ov_entry.lang] = ov_entry
                 debug_scores[ov_entry.lang] = {"source": "cli-override", "rel": ov_entry.rel_path}
 
+    selection_notices: list[dict[str, Any]] = []
+    for missing_rel in meta.get("missing_anchors") or []:
+        selection_notices.append({
+            "scope": "active",
+            "code": "indexed_anchor_missing",
+            "rel": missing_rel,
+            "message": f"项目索引指向的稿件 {missing_rel} 不存在或已移出目录，已回退自动识别",
+            "next_step": "请更新项目索引，或通过 --manuscript <相对路径> 显式指定当前主稿",
+        })
     for lang, key in (("en", "anchor_en"), ("zh", "anchor_zh")):
         if lang in active:
             continue
@@ -1226,6 +1417,14 @@ def pick_manuscripts(
             active[lang] = e
             debug_scores[lang] = {"source": "index", "rel": e.rel_path}
             continue
+        if anchored_rel and anchored_rel not in by_rel:
+            selection_notices.append({
+                "scope": "active",
+                "code": "indexed_anchor_missing",
+                "rel": anchored_rel,
+                "message": f"项目索引指向的稿件 {anchored_rel} 不存在或已移出目录，已回退自动识别",
+                "next_step": "请更新项目索引，或通过 --manuscript <相对路径> 显式指定当前主稿",
+            })
 
         cands = scored[lang]
         if cands:
@@ -1233,7 +1432,13 @@ def pick_manuscripts(
             best_score, best_entry = cands[0]
             if best_score >= 25.0:
                 active[lang] = best_entry
-                debug_scores[lang] = {"source": "heuristic", "rel": best_entry.rel_path, "score": round(best_score, 1)}
+                debug_scores[lang] = {
+                    "source": "heuristic",
+                    "rel": best_entry.rel_path,
+                    "score": round(best_score, 1),
+                    "candidates_count": len(cands),
+                }
+    meta["selection_notices"] = selection_notices
 
     unpaired = words.unpaired(active)
     if unpaired and debug_scores[unpaired]["source"] == "heuristic":
@@ -1500,7 +1705,7 @@ def embedded_word_figures(entry: FileEntry) -> list[FigureItem]:
                     continue
                 title = _extract_docx_para_text(caption, ns)
                 m = FIGURE_CAPTION_RE.match(title)
-                if not m:
+                if not m or _score_figure_caption(title, m) == 0:
                     continue
                 label, key = _figure_label_from_match(m)
                 if label in items:
@@ -1547,7 +1752,7 @@ def embedded_word_figures(entry: FileEntry) -> list[FigureItem]:
                 uri = f"data:image/{mime};base64," + base64.b64encode(raw).decode("ascii")
                 items[label] = FigureItem(label, key, entry.rel_path + "!/" + member, entry.abs_path,
                                           len(raw), entry.mtime, True, fmt_tag,
-                                          uri, uri, embedded=True)
+                                          uri, uri, embedded=True, caption_text=title.strip())
     except (KeyError, ValueError, OSError, RuntimeError, zipfile.BadZipFile, ET.ParseError):
         return []
     return [f for label, f in items.items() if label not in ambiguous]
@@ -2291,6 +2496,7 @@ def build_manuscript_diffs(
     older_by_lang: dict[str, list[FileEntry]] | None = None,
     explicit_baseline: bool = False,
     read_warnings: list[str] | None = None,
+    file_status: list[dict[str, Any]] | None = None,
 ) -> list[ManuscriptDiff]:
     dirty_paths = {rel for _, rel in git_changes}
     results: list[ManuscriptDiff] = []
@@ -2345,6 +2551,9 @@ def build_manuscript_diffs(
             if cand.version is not None and curr.version is not None:
                 lbl = f"v{cand.version}"
                 plbl = f"v{cand.version} → v{curr.version}"
+            elif cand.name == curr.name and cand.rel_path != curr.rel_path:
+                lbl = cand.rel_path
+                plbl = f"{cand.rel_path} → {curr.rel_path}"
             else:
                 lbl = cand.name
                 plbl = f"{cand.name} → {curr.name}"
@@ -2368,8 +2577,20 @@ def build_manuscript_diffs(
         curr = active[lang]
         curr_text = read_manuscript_text(root, curr.abs_path)
         if curr_text is None:
+            curr_fail = diagnose_manuscript_read_failure(root, curr.abs_path)
+            reason_txt = curr_fail["reason"]
+            next_step = curr_fail["next_step"]
+            code = curr_fail["code"]
             if read_warnings is not None:
-                read_warnings.append(f"无法读取主稿 {curr.rel_path}（可能超大小上限或格式损坏），已跳过差异比较")
+                read_warnings.append(f"无法读取主稿 {curr.rel_path}（{reason_txt}），已跳过差异比较；建议：{next_step}")
+            if file_status is not None:
+                file_status.append({
+                    "scope": "active",
+                    "code": code,
+                    "rel": curr.rel_path,
+                    "message": f"主稿 {curr.rel_path} 读取失败：{reason_txt}",
+                    "next_step": next_step,
+                })
             results.append(
                 ManuscriptDiff(
                     lang=lang,
@@ -2408,12 +2629,26 @@ def build_manuscript_diffs(
             if prev is not None:
                 prev_text = read_manuscript_text(root, prev.abs_path)
                 if prev_text is None:
+                    prev_fail = diagnose_manuscript_read_failure(root, prev.abs_path)
+                    p_reason = prev_fail["reason"]
+                    p_next = prev_fail["next_step"]
+                    p_code = prev_fail["code"]
                     if read_warnings is not None:
-                        read_warnings.append(f"无法读取对照基线 {prev.rel_path}（可能超大小上限），已仅显示现行主稿")
+                        read_warnings.append(f"无法读取对照基线 {prev.rel_path}（{p_reason}），已仅显示现行主稿；建议：{p_next}")
+                    if file_status is not None:
+                        file_status.append({
+                            "scope": "baseline",
+                            "code": p_code,
+                            "rel": prev.rel_path,
+                            "message": f"对照基线 {prev.rel_path} 读取失败：{p_reason}",
+                            "next_step": p_next,
+                        })
                 else:
                     secs = compute_document_sections(prev_text, curr_text)
                     if prev.version is not None and curr.version is not None:
                         pair_label = f"v{prev.version} → v{curr.version}"
+                    elif prev.name == curr.name and prev.rel_path != curr.rel_path:
+                        pair_label = f"{prev.rel_path} → {curr.rel_path}"
                     else:
                         pair_label = f"{prev.name} → {curr.name}"
                     primary = ManuscriptDiff(
@@ -2441,6 +2676,17 @@ def build_manuscript_diffs(
                 total_deleted=0,
                 content_hash=chash,
             )
+            if file_status is not None and not any(
+                fs.get("scope") == "baseline" and fs.get("rel") == (prev_by_lang[lang].rel_path if lang in prev_by_lang else "")
+                for fs in file_status
+            ):
+                file_status.append({
+                    "scope": "baseline",
+                    "code": "no_baseline",
+                    "rel": curr.rel_path,
+                    "message": f"当前稿 {curr.rel_path} 暂无可对照的历史基线，仅展示正文阅读视图",
+                    "next_step": "如需查看修订对比，请将上一版稿件放入项目目录，或通过 --baseline <相对路径> 指定对照稿",
+                })
 
         primary.compare_baselines = _build_extra_baselines(lang, curr, curr_text, primary)
         results.append(primary)
@@ -2758,15 +3004,14 @@ def _serialize_diff_sections(
     para_reasons: dict[str, list[dict[str, Any]]],
     available_figs: set[str],
     compact: bool = False,
+    fig_captions: dict[str, str] | None = None,
 ) -> list[dict[str, Any]]:
-    toc_sec_re = re.compile(r"(?:目录|插图清单|附表清单|list\s+of\s+figures|table\s+of\s+contents)", re.IGNORECASE)
-    toc_tail_re = re.compile(r"(?:[^\da-zA-Z.]|\s)\d{1,4}$")
-
-    # Pre-select best paragraph anchor per figure label, skipping TOC/List-of-Figures entries when body caption exists.
+    # Pre-select best formal caption paragraph per figure label, rejecting TOC/List-of-Figures and prose citations.
     chosen_fig_anchor: dict[str, tuple[str, int]] = {}
-    chosen_fig_is_toc: dict[str, bool] = {}
+    chosen_fig_score: dict[str, int] = {}
+    expected_map = fig_captions or {}
     for s in sections:
-        sec_is_toc = bool(toc_sec_re.search(s.heading or ""))
+        sec_is_toc = bool(_TOC_SEC_RE.search(s.heading or ""))
         for p in s.paragraphs:
             if p.kind == "delete" or p.block_kind != "text":
                 continue
@@ -2777,10 +3022,12 @@ def _serialize_diff_sections(
             flbl, _ = _figure_label_from_match(caption)
             if flbl not in available_figs:
                 continue
-            is_toc = sec_is_toc or bool(toc_tail_re.search(txt))
-            if flbl not in chosen_fig_anchor or (chosen_fig_is_toc[flbl] and not is_toc):
+            score = _score_figure_caption(txt, caption, sec_is_toc=sec_is_toc, expected_caption=expected_map.get(flbl, ""))
+            if score <= 0:
+                continue
+            if flbl not in chosen_fig_anchor or score > chosen_fig_score[flbl]:
                 chosen_fig_anchor[flbl] = (s.section_id, p.para_index)
-                chosen_fig_is_toc[flbl] = is_toc
+                chosen_fig_score[flbl] = score
 
     anchor_to_fig = {loc: flbl for flbl, loc in chosen_fig_anchor.items()}
     secs_json: list[dict[str, Any]] = []
@@ -3003,13 +3250,21 @@ def build_workbench_payload(
         return fallback_src
 
     available_figs = {f.label for f in model["figures"]}
+    fig_captions = {f.label: f.caption_text for f in model["figures"] if f.caption_text}
 
     for d in model["diffs"]:
         word_group = {} if share_mode else model.get("word_index", {}).get("languages", {}).get(d.lang, {})
         records = word_group.get("versions", [])
         labels = {r["rel"]: f"#{len(records)-i:02d}" for i, r in enumerate(records)}
+        lang_vers = all_vers_by_lang.get(d.lang, [])
+        dup_names = {
+            ve.name for ve in lang_vers
+            if sum(1 for other in lang_vers if other.name == ve.name) > 1
+        }
         sec_reasons, para_reasons = ({}, {}) if share_mode else anchor_ledger_to_sections(d.sections, history, curr_rel=d.curr_rel)
-        secs_json = _serialize_diff_sections(d.sections, sec_reasons, para_reasons, available_figs, compact=False)
+        secs_json = _serialize_diff_sections(
+            d.sections, sec_reasons, para_reasons, available_figs, compact=False, fig_captions=fig_captions
+        )
 
         baselines_json: list[dict[str, Any]] = []
         src_baselines = d.compare_baselines[:1] if share_mode else d.compare_baselines
@@ -3017,7 +3272,8 @@ def build_workbench_payload(
             b_title = ver_titles.get(b.label.lower(), "")
             disp = f"{b.pair_label} · {b_title}" if b_title else b.pair_label
             if b.prev_rel in labels:
-                disp = f"{labels[b.prev_rel]} → {labels[d.curr_rel]} · {Path(b.prev_rel).name}"
+                b_name = b.prev_rel if Path(b.prev_rel).name in dup_names else Path(b.prev_rel).name
+                disp = f"{labels[b.prev_rel]} → {labels[d.curr_rel]} · {b_name}"
             if idx_b == 0:
                 baselines_json.append(
                     {
@@ -3048,22 +3304,23 @@ def build_workbench_payload(
                         "total_deleted": b.total_deleted,
                         "use_primary": False,
                         "sections": _serialize_diff_sections(
-                            b.sections, b_sec_reasons, b_para_reasons, available_figs, compact=True
+                            b.sections, b_sec_reasons, b_para_reasons, available_figs, compact=True, fig_captions=fig_captions
                         ),
                     }
                 )
 
         all_vers_json: list[dict[str, Any]] = []
         if not share_mode:
-            for ve in all_vers_by_lang.get(d.lang, []):
-                v_lbl = f"v{ve.version}" if ve.version is not None else ve.name
+            for ve in lang_vers:
+                v_lbl = f"v{ve.version}" if ve.version is not None else (ve.rel_path if ve.name in dup_names else ve.name)
                 v_title = ver_titles.get(v_lbl.lower(), "")
                 is_curr = ve.rel_path == d.curr_rel
                 disp_v = v_lbl
                 if v_title:
                     disp_v += f" · {v_title}"
                 if ve.rel_path in labels:
-                    disp_v = f"{labels[ve.rel_path]} · {ve.name}"
+                    v_name = ve.rel_path if ve.name in dup_names else ve.name
+                    disp_v = f"{labels[ve.rel_path]} · {v_name}"
                 if is_curr:
                     disp_v += "（当前）"
                 all_vers_json.append(
@@ -3102,11 +3359,17 @@ def build_workbench_payload(
         asset = None if f.embedded else f.abs_path
         f_thumb = register_asset(asset, "thumb", f.thumb_src) if f.previewable else ""
         f_full = register_asset(asset, "full", f.full_src) if f.previewable else ""
+        # Deduplicate identical embedded data:image/ previews
+        if f_thumb == f_full and f_full.startswith("data:image/"):
+            f_thumb = ""
         vers_out = []
         if not share_mode:
             for v in f.versions:
                 v_thumb = register_asset(v.abs_path, "thumb", v.thumb_src) if v.thumb_src else ""
                 v_full = register_asset(v.abs_path, "full", v.full_src) if v.full_src else ""
+                # Deduplicate identical embedded data:image/ previews
+                if v_thumb == v_full and v_full.startswith("data:image/"):
+                    v_thumb = ""
                 vers_out.append(
                     {
                         "id": v.id,
@@ -3181,6 +3444,12 @@ def build_workbench_payload(
         ]
     )
 
+    raw_diag = model.get("diagnostics", {})
+    share_diag = {
+        k: raw_diag[k]
+        for k in ("missing_figures", "unreferenced_figures")
+        if k in raw_diag
+    }
     out_payload: dict[str, Any] = {
         "project_id": model["project_id"],
         "project_name": model["project_name"],
@@ -3189,7 +3458,7 @@ def build_workbench_payload(
         "latest_date": model["latest_date"],
         "share_mode": share_mode,
         "ledger_path": "" if share_mode else (history.get("ledger_path") or ""),
-        "diagnostics": model.get("diagnostics", {}),
+        "diagnostics": share_diag if share_mode else raw_diag,
         "manuscripts": manuscripts_payload,
         "figures": figures_payload,
         "timeline": [] if share_mode else _build_timeline_payload(
@@ -3303,6 +3572,15 @@ def analyze_project(
     fig_diagnostics["docx_comments_count"] = len(docx_comments)
 
     read_warnings: list[str] = []
+    file_status: list[dict[str, Any]] = list(meta.get("selection_notices") or [])
+    for detail in meta.get("word_index", {}).get("unreadable_details", []):
+        file_status.append({
+            "scope": "word_scan",
+            "code": detail.get("code", "corrupt_or_invalid_docx"),
+            "rel": detail.get("rel", ""),
+            "message": f"未纳入 Word 文件 {detail.get('rel', '')}：{detail.get('reason', '无法提取正文')}",
+            "next_step": detail.get("next_step", "请检查原文件后重扫"),
+        })
     has_git, git_changes = inspect_git_status(root)
     diffs = build_manuscript_diffs(
         root,
@@ -3312,9 +3590,12 @@ def analyze_project(
         older_by_lang=older_by_lang,
         explicit_baseline=bool(baseline_override),
         read_warnings=read_warnings,
+        file_status=file_status,
     )
     if read_warnings:
         fig_diagnostics["read_warnings"] = read_warnings
+    if file_status:
+        fig_diagnostics["file_status"] = file_status
 
     active_rels = {e.rel_path for e in active.values()}
     ws_substantive: list[tuple[str, str]] = []

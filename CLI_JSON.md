@@ -19,11 +19,11 @@ Top-level fields:
 | `companions` | Related files recognized by the scanner |
 | `figures` | Current figure labels, relative paths, preview support and count of known history events |
 | `diffs` | Per-language comparison pair, source type, changed-section counts and added/deleted units |
-| `diagnostics` | Figure-reference findings and, when present, read or ledger warnings |
+| `diagnostics` | Figure-reference findings and, when present, read/ledger warnings or optional `file_status` items (size limit, XML unreadable, missing anchor, or no baseline) |
 | `archives` | Suggested archive candidates with category, relative path and size. The CLI does not move these files |
 | `timeline_count`, `settled_count`, `guards_count`, `decisions` | Counts and selected writing-history metadata |
 | `workspace_substantive`, `noise_changes` | Local change classifications when available |
-| `word_index` | Word-version discovery details. May include paths, aliases, timestamps, hashes and matching evidence |
+| `word_index` | Word-version discovery details. May include paths, aliases, timestamps, hashes, matching evidence, optional `unreadable_details`, and chronology notes |
 | `debug` | Manuscript-selection scores intended for diagnosis, not routine user output |
 
 The summary may contain private relative paths, a local ledger path, Word file hashes, selection evidence and writing-history metadata. Keep it local. It may omit manuscript prose, but that does not make it safe to share.

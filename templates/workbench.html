@@ -4116,6 +4116,15 @@
         if (diag.ledger_warnings && diag.ledger_warnings.length) {
           sysWarns.push("台账解析提示：" + diag.ledger_warnings.join("；"));
         }
+        if (!DATA.share_mode && !ms.is_readonly && diag.file_status && diag.file_status.length) {
+          diag.file_status.forEach(function (fs) {
+            if (fs.code === "no_baseline" && fs.rel === ms.curr_rel && ms.source_kind === "none") {
+              sysWarns.push(fs.message + "（" + fs.next_step + "）");
+            } else if (fs.code === "indexed_anchor_missing") {
+              sysWarns.push(fs.message + "（" + fs.next_step + "）");
+            }
+          });
+        }
         if (sysWarns.length) {
           parts.push('<div class="diag-strip">' + esc(sysWarns.join(" | ")) + "</div>");
         }
@@ -5004,8 +5013,9 @@
 
         listEl.innerHTML = DATA.figures.map(function (f, idx) {
           var active = idx === state.activeFigIdx ? " is-active" : "";
-          var thumb = f.previewable && f.thumb_src
-            ? '<img class="fig-mini-thumb" src="' + esc(f.thumb_src) + '" alt="' + esc(f.label) + '" loading="lazy">'
+          var thumbSrc = f.thumb_src || f.full_src;
+          var thumb = f.previewable && thumbSrc
+            ? '<img class="fig-mini-thumb" src="' + esc(thumbSrc) + '" alt="' + esc(f.label) + '" loading="lazy">'
             : '<div class="fig-mini-thumb"></div>';
           var badge = figCmtCount[f.label] ? '<span class="mark-cmt">' + figCmtCount[f.label] + "</span>" : "";
           return (
@@ -5238,15 +5248,24 @@
             });
             var how = g.source === "index" ? "项目索引指定" : g.source === "cli-override" ? "手动指定" : "根据正文相似性和时间推测";
             note += '<div class="state-row"><b>' + g.versions.length + " 份稿件 · " + copies.length + " 个相同副本</b><br>" +
-                    how + "的当前稿<br>" + esc(g.current) + "</div>";
+                    how + "的当前稿<br>" + esc(g.current) +
+                    (g.order_note ? '<br><span class="word-order-note">' + esc(g.order_note) + "</span>" : "") +
+                    "</div>";
             if (copies.length) note += "<details><summary>查看相同副本</summary>" + copies.map(esc).join("<br>") + "</details>";
           });
           note += "<p>编号按本次扫描的时间顺序排列。相邻稿可能是平行方案。重合度按较少的一组正文指纹计算，即使达到 100% 也可能有改动。只有整个文件一致才合并。</p>" +
-                  "<p>以当前稿为目标可以批注。历史稿只读。排版、上下标和图片需回看 Word。</p>";
+                  "<p>以当前稿为目标可以批注。历史稿只读。排版、上下标和图片需回看 Word。若主稿或对照版本不符，可用 --manuscript 与 --baseline 显式指定。</p>";
           if (index.alternatives.length) note += "<details><summary>未纳入的候选组 · " + index.alternatives.length +
             "</summary>" + index.alternatives.map(function (g) { return esc(g.rel) + "（" + g.count + " 份）"; }).join("<br>") + "</details>";
-          if (index.unreadable.length) note += "<details><summary>未提取到正文 · " + index.unreadable.length +
-            "</summary>可能仅含图片、超限或无法解析。<br>" + index.unreadable.map(esc).join("<br>") + "</details>";
+          if (index.unreadable && index.unreadable.length) {
+            var uDetails = index.unreadable_details && index.unreadable_details.length
+              ? index.unreadable_details.map(function (d) {
+                  return esc(d.rel) + " — " + esc(d.reason) + (d.next_step ? "（建议：" + esc(d.next_step) + "）" : "");
+                })
+              : index.unreadable.map(esc);
+            note += "<details><summary>未提取到正文 · " + index.unreadable.length +
+              "</summary>" + uDetails.join("<br>") + "</details>";
+          }
           rightParts.push(note + "</div></div>");
         }
         if (DATA.decisions.length) {

@@ -2017,6 +2017,274 @@ console.log('NODE_JS_LOGIC_OK');
             self.assertEqual([f.label for f in figs], ["Fig. 3.1", "Fig. S2.3b"])
             self.assertEqual(figs[0].format_tag, "Word · PNG")
 
+    def test_task_b_figure_caption_priority_embedded_and_external(self) -> None:
+        """Task B: Prose reference starting with 'Fig. 2.3 shows...' must never steal embed_fig from formal caption; covers embedded, external, captionless, LOF, and multi-figure chapter."""
+        import base64
+        png_1x1 = base64.b64decode(
+            "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+ip1sAAAAASUVORK5CYII="
+        )
+
+        # 1. External figures: prose before formal caption + LOF + multiple chapter figures + Chinese prose before caption
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "ext_figs"
+            md = (
+                "# Synthetic Chapter Study\n\n"
+                "## List of Figures\n\n"
+                "Fig. 2.1 Overview workflow 12\n\n"
+                "Fig. 2.3 Map of study area 15\n\n"
+                "## 2 Methods\n\n"
+                "Fig. 2.3 shows the sample footprint across the synthetic basin.\n\n"
+                "图 2.1 展示了整体实验流程与边界。\n\n"
+                "Fig. 2.1 Overview workflow\n\n"
+                "Fig. 2.2. Pore throat distribution\n\n"
+                "Fig. 2.3 Map of study area\n\n"
+                "Fig. S2.3b Supplementary calibration curve\n\n"
+                + ("Synthetic core analysis text for chapter two. " * 35)
+            )
+            write_text(root / "manuscript_v2.md", md)
+            fdir = root / "figs"
+            fdir.mkdir()
+            for fn in ("Fig2.1_Workflow.png", "Fig2.2_Pore.png", "Fig2.3_Map.png", "FigS2.3b_Calib.png"):
+                (fdir / fn).write_bytes(png_1x1)
+
+            model = sp.analyze_project(root, fig_dir_override="figs")
+            payload = sp.build_workbench_payload(model)
+            secs = payload["manuscripts"][0]["sections"]
+            lof_sec = next(s for s in secs if "List of Figures" in s["heading"])
+            m_sec = next(s for s in secs if "2 Methods" in s["heading"])
+
+            # List of Figures must have zero embedded blocks
+            self.assertEqual([p["embed_fig"] for p in lof_sec["paragraphs"] if p["embed_fig"]], [])
+            # Prose lead-in paragraphs must NOT get embed_fig; formal captions MUST match exact labels
+            embeds = [(p["plain"], p["embed_fig"]) for p in m_sec["paragraphs"]]
+            self.assertEqual(embeds[0][1], "")  # "Fig. 2.3 shows..."
+            self.assertEqual(embeds[1][1], "")  # "图 2.1 展示了..."
+            self.assertEqual(embeds[2][1], "Fig. 2.1")
+            self.assertEqual(embeds[3][1], "Fig. 2.2")
+            self.assertEqual(embeds[4][1], "Fig. 2.3")
+            self.assertEqual(embeds[5][1], "Fig. S2.3b")
+
+        # 2. External figure with NO formal caption anywhere: must NOT mis-anchor on prose, figure still stays available for inline ref preview
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "no_caption_figs"
+            md = (
+                "# Captionless Draft\n\n"
+                "## Results\n\n"
+                "Fig. 2.3 shows the sample footprint and confirms the trend.\n\n"
+                + ("Detailed narrative referencing Fig. 2.3 without a standalone caption block. " * 35)
+            )
+            write_text(root / "paper_v1.md", md)
+            (root / "Fig2.3_Footprint.png").write_bytes(png_1x1)
+
+            model = sp.analyze_project(root)
+            self.assertEqual([f.label for f in model["figures"]], ["Fig. 2.3"])
+            payload = sp.build_workbench_payload(model)
+            res_sec = next(s for s in payload["manuscripts"][0]["sections"] if "Results" in s["heading"])
+            self.assertEqual([p["embed_fig"] for p in res_sec["paragraphs"] if p["embed_fig"]], [])
+
+        # 3. Embedded Word figures: prose "Fig. 2.3 shows..." before image + formal caption "Fig. 2.3 Map of study area"
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "embedded_docx_figs"
+            root.mkdir()
+            rels_xml = (
+                '<?xml version="1.0" encoding="UTF-8"?>'
+                '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
+                '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="media/img1.png"/>'
+                '<Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="media/img2.png"/>'
+                '</Relationships>'
+            )
+            doc_xml = (
+                '<?xml version="1.0" encoding="UTF-8"?>'
+                '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"'
+                ' xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"'
+                ' xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><w:body>'
+                '<w:p><w:r><w:t>Synthetic Thesis</w:t></w:r></w:p>'
+                '<w:p><w:pPr><w:outlineLvl w:val="0"/></w:pPr><w:r><w:t>Abstract</w:t></w:r></w:p>'
+                '<w:p><w:r><w:t>' + ('Synthetic abstract describing field sampling and basin porosity. ' * 10) + '</w:t></w:r></w:p>'
+                '<w:p><w:pPr><w:outlineLvl w:val="0"/></w:pPr><w:r><w:t>List of Figures</w:t></w:r></w:p>'
+                '<w:p><w:r><w:t>Fig. 2.3 Map of study area 18</w:t></w:r></w:p>'
+                '<w:p><w:pPr><w:outlineLvl w:val="0"/></w:pPr><w:r><w:t>2 Results</w:t></w:r></w:p>'
+                '<w:p><w:r><w:t>Fig. 2.3 shows the sample footprint across the study transect.</w:t></w:r></w:p>'
+                '<w:p><w:r><w:drawing><a:blip r:embed="rId1"/></w:drawing></w:r></w:p>'
+                '<w:p><w:r><w:t>Fig. 2.3 Map of study area</w:t></w:r></w:p>'
+                '<w:p><w:r><w:drawing><a:blip r:embed="rId2"/></w:drawing></w:r></w:p>'
+                '<w:p><w:r><w:t>Fig. S2.3b Panel calibration</w:t></w:r></w:p>'
+                '</w:body></w:document>'
+            )
+            docx_path = root / "thesis_v1_20261201.docx"
+            with zipfile.ZipFile(docx_path, "w") as zf:
+                zf.writestr("word/_rels/document.xml.rels", rels_xml)
+                zf.writestr("word/document.xml", doc_xml)
+                zf.writestr("word/media/img1.png", png_1x1)
+                zf.writestr("word/media/img2.png", png_1x1)
+
+            model = sp.analyze_project(root)
+            self.assertEqual([f.label for f in model["figures"]], ["Fig. 2.3", "Fig. S2.3b"])
+            payload = sp.build_workbench_payload(model)
+            r_sec = next(s for s in payload["manuscripts"][0]["sections"] if "2 Results" in s["heading"])
+            self.assertEqual(r_sec["paragraphs"][0]["embed_fig"], "")
+            self.assertEqual(r_sec["paragraphs"][1]["embed_fig"], "Fig. 2.3")
+            self.assertEqual(r_sec["paragraphs"][2]["embed_fig"], "Fig. S2.3b")
+
+    def test_task_b_file_status_diagnostics_and_json_compat(self) -> None:
+        """Task B: Distinguish 51.1 MiB valid DOCX, corrupt DOCX, XML-too-large, empty DOCX, broken active source, and no baseline while keeping v1 JSON compatibility and share isolation."""
+        def write_valid_docx(p: Path, body_text: str, extra_blob: bytes | None = None) -> None:
+            doc_xml = (
+                '<?xml version="1.0" encoding="UTF-8"?>'
+                '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body>'
+                '<w:p><w:pPr><w:outlineLvl w:val="0"/></w:pPr><w:r><w:t>Abstract</w:t></w:r></w:p>'
+                f'<w:p><w:r><w:t>{body_text}</w:t></w:r></w:p>'
+                '<w:p><w:pPr><w:outlineLvl w:val="0"/></w:pPr><w:r><w:t>Introduction</w:t></w:r></w:p>'
+                '<w:p><w:r><w:t>' + ('Synthetic core sample discussion across multiple layers. ' * 15) + '</w:t></w:r></w:p>'
+                '</w:body></w:document>'
+            )
+            with zipfile.ZipFile(p, "w", compression=zipfile.ZIP_STORED) as zf:
+                zf.writestr("word/document.xml", doc_xml)
+                if extra_blob is not None:
+                    zf.writestr("word/media/large_payload.bin", extra_blob)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "diag_word_proj"
+            root.mkdir()
+            # 1. Valid readable single manuscript (no baseline)
+            write_valid_docx(root / "paper_20261210.docx", "Valid readable synthetic abstract content. " * 12)
+            # 2. Valid 51.1 MiB DOCX (exceeds 50 MiB limit)
+            big_size = int(51.1 * 1024 * 1024)
+            write_valid_docx(root / "oversized_51mb.docx", "Valid text inside oversized package. " * 10, extra_blob=b"\x00" * big_size)
+            # 3. Corrupt DOCX (broken ZIP)
+            (root / "corrupt.docx").write_bytes(b"NOT_A_ZIP_ARCHIVE")
+            # 4. Empty-body valid DOCX (image-only / blank)
+            with zipfile.ZipFile(root / "blank.docx", "w") as zf:
+                zf.writestr(
+                    "word/document.xml",
+                    '<?xml version="1.0" encoding="UTF-8"?>'
+                    '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:p/></w:body></w:document>',
+                )
+            # 5. Oversized document.xml (> 5 MiB uncompressed, small on disk via deflate)
+            huge_xml = (
+                '<?xml version="1.0" encoding="UTF-8"?>'
+                '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body>'
+                + '<w:p><w:r><w:t>' + ('A' * (5 * 1024 * 1024 + 200000)) + '</w:t></w:r></w:p>'
+                + '</w:body></w:document>'
+            )
+            with zipfile.ZipFile(root / "huge_xml.docx", "w", compression=zipfile.ZIP_DEFLATED) as zf:
+                zf.writestr("word/document.xml", huge_xml)
+
+            model = sp.analyze_project(root)
+            wi = model["word_index"]
+            # Legacy v1 field word_index.unreadable remains list[str]
+            self.assertEqual(set(wi["unreadable"]), {"oversized_51mb.docx", "corrupt.docx", "blank.docx", "huge_xml.docx"})
+            by_rel = {d["rel"]: d for d in wi["unreadable_details"]}
+            self.assertEqual(by_rel["oversized_51mb.docx"]["code"], "size_limit_exceeded")
+            self.assertIn("51.1 MiB", by_rel["oversized_51mb.docx"]["reason"])
+            self.assertTrue(by_rel["oversized_51mb.docx"]["next_step"])
+            self.assertEqual(by_rel["corrupt.docx"]["code"], "corrupt_or_invalid_docx")
+            self.assertEqual(by_rel["blank.docx"]["code"], "empty_body")
+            self.assertEqual(by_rel["huge_xml.docx"]["code"], "xml_size_limit_exceeded")
+
+            # No-baseline feedback for single readable manuscript
+            fs_codes = {(fs["scope"], fs["code"], fs["rel"]) for fs in model["diagnostics"]["file_status"]}
+            self.assertIn(("baseline", "no_baseline", "paper_20261210.docx"), fs_codes)
+            self.assertIn(("word_scan", "size_limit_exceeded", "oversized_51mb.docx"), fs_codes)
+            self.assertIn(("word_scan", "corrupt_or_invalid_docx", "corrupt.docx"), fs_codes)
+
+            # Explicit --manuscript pointing to oversized DOCX gives specific size_limit_exceeded warning & no fake deletions
+            m_over = sp.analyze_project(root, manuscript_override="oversized_51mb.docx")
+            self.assertEqual(m_over["diffs"][0].sections, [])
+            self.assertTrue(any("50 MiB" in w for w in m_over["diagnostics"]["read_warnings"]))
+            self.assertTrue(any(fs["scope"] == "active" and fs["code"] == "size_limit_exceeded" for fs in m_over["diagnostics"]["file_status"]))
+
+            # Summary JSON stays v1 compatible; share mode strips internal file_status & word_index
+            summary = sp.serialize_summary(model)
+            self.assertEqual(summary["schema"], "scientific-project-viewer.summary.v1")
+            share_payload = sp.build_workbench_payload(model, share_mode=True)
+            self.assertNotIn("file_status", share_payload["diagnostics"])
+            self.assertNotIn("read_warnings", share_payload["diagnostics"])
+            self.assertEqual(share_payload["word_index"], {})
+
+        # Indexed anchor missing (原稿失效) falls back cleanly and emits indexed_anchor_missing notice
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "broken_index"
+            write_text(root / "outputs" / "INDEX.md", "## 主稿入口\n- 日常主稿：`01_主稿/deleted_v9.md`\n")
+            write_text(root / "01_主稿" / "manuscript_v2.md", "# Study\n\n## Abstract\n\n" + ("Synthetic valid fallback manuscript text. " * 35))
+            model = sp.analyze_project(root)
+            self.assertEqual(model["active_list"][0].rel_path, "01_主稿/manuscript_v2.md")
+            self.assertTrue(any(fs["code"] == "indexed_anchor_missing" for fs in model["diagnostics"]["file_status"]))
+
+    def test_task_b_manuscript_selection_boundaries_and_order_basis(self) -> None:
+        """Task B: Cover no-Git, same-filename different dirs, cross-dir renamed Word, independent zh/en version series, uncertain order notice, and explicit overrides."""
+        import os
+        def make_docx(p: Path, heading: str, body: str, mtime: float) -> None:
+            p.parent.mkdir(parents=True, exist_ok=True)
+            doc_xml = (
+                '<?xml version="1.0" encoding="UTF-8"?>'
+                '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body>'
+                f'<w:p><w:pPr><w:outlineLvl w:val="0"/></w:pPr><w:r><w:t>{heading}</w:t></w:r></w:p>'
+                f'<w:p><w:r><w:t>{body}</w:t></w:r></w:p>'
+                '</w:body></w:document>'
+            )
+            with zipfile.ZipFile(p, "w") as zf:
+                zf.writestr("word/document.xml", doc_xml)
+            os.utime(p, (mtime, mtime))
+
+        # 1. No-Git + same filename in different folders + uncertain chronology (same day, no filename date/version) + explicit override
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "same_name_word"
+            root.mkdir()
+            base_text = " ".join(
+                f"Section sample {i}: synthetic porous sandstone core plug number {i} exhibits permeability {10 + i * 0.4:.1f} mD and throat radius {2 + i * 0.1:.2f} um under confining pressure {5 + i} MPa."
+                for i in range(1, 18)
+            )
+            t0 = 1765000000.0
+            make_docx(root / "round1" / "paper.docx", "Abstract", base_text + " First draft note.", t0)
+            make_docx(root / "round2" / "paper.docx", "Abstract", base_text + " Second draft note with revision.", t0 + 120)
+
+            model = sp.analyze_project(root)
+            self.assertFalse(model["has_git"])
+            self.assertEqual(model["diffs"][0].curr_rel, "round2/paper.docx")
+            self.assertEqual(model["diffs"][0].prev_rel, "round1/paper.docx")
+            # Same basename across dirs must be disambiguated in pair_label and workbench labels
+            self.assertEqual(model["diffs"][0].pair_label, "round1/paper.docx → round2/paper.docx")
+            lang_info = model["word_index"]["languages"]["en"]
+            self.assertTrue(lang_info["order_uncertain"])
+            self.assertIn("--manuscript", lang_info["order_note"])
+            payload = sp.build_workbench_payload(model)
+            disp_labels = [v["display_label"] for v in payload["manuscripts"][0]["all_versions"]]
+            self.assertTrue(any("round1/paper.docx" in x for x in disp_labels))
+            self.assertTrue(any("round2/paper.docx" in x for x in disp_labels))
+
+            # Explicit override reverses active/baseline cleanly
+            ov = sp.analyze_project(root, manuscript_override="round1/paper.docx", baseline_override="round2/paper.docx")
+            self.assertEqual(ov["diffs"][0].curr_rel, "round1/paper.docx")
+            self.assertEqual(ov["diffs"][0].prev_rel, "round2/paper.docx")
+
+        # 2. Cross-directory renamed Word + independent Chinese (v1-v3) & English (v1-v2) version sequences
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "bilingual_cross_dir"
+            en_base = " ".join(
+                f"Observation {i}: multi-phase synthetic brine displacement across fractured bed {i} yields residual saturation {0.15 + i * 0.01:.2f} with capillary index {i * 1.7:.1f}."
+                for i in range(1, 18)
+            )
+            zh_base = " ".join(
+                f"第{i}组虚构岩心实验表明致密砂岩孔隙度为{8 + i * 0.3:.1f}%且渗透率在围压{10 + i}兆帕下呈非线性衰减趋势。"
+                for i in range(1, 18)
+            )
+            t0 = 1764000000.0
+            make_docx(root / "drafts_en" / "initial_en_20261201.docx", "Abstract", en_base + "Version one.", t0)
+            make_docx(root / "submit_en" / "renamed_final_en_20261205.docx", "Abstract", en_base + "Version two revised.", t0 + 86400 * 4)
+
+            write_text(root / "01_zh" / "paper_v1_zh.md", "# 虚构中文研究\n\n## 摘要\n\n" + zh_base + "第一版。")
+            write_text(root / "01_zh" / "paper_v2_zh.md", "# 虚构中文研究\n\n## 摘要\n\n" + zh_base + "第二版。")
+            write_text(root / "01_zh" / "paper_v3_zh.md", "# 虚构中文研究\n\n## 摘要\n\n" + zh_base + "第三版。")
+
+            model = sp.analyze_project(root)
+            by_lang = {d.lang: d for d in model["diffs"]}
+            self.assertEqual(set(by_lang.keys()), {"en", "zh"})
+            self.assertEqual(by_lang["en"].curr_rel, "submit_en/renamed_final_en_20261205.docx")
+            self.assertEqual(by_lang["en"].prev_rel, "drafts_en/initial_en_20261201.docx")
+            self.assertEqual(by_lang["zh"].curr_rel, "01_zh/paper_v3_zh.md")
+            self.assertEqual(by_lang["zh"].prev_rel, "01_zh/paper_v2_zh.md")
+
 
 if __name__ == "__main__":
     unittest.main()
