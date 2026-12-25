@@ -24,6 +24,11 @@ _MATH_ALPHABETS = {
         "𝕒𝕓𝕔𝕕𝕖𝕗𝕘𝕙𝕚𝕛𝕜𝕝𝕞𝕟𝕠𝕡𝕢𝕣𝕤𝕥𝕦𝕧𝕨𝕩𝕪𝕫"
         "𝟘𝟙𝟚𝟛𝟜𝟝𝟞𝟟𝟠𝟡",
     ),
+    r"\mathfrak": str.maketrans(
+        _MATH_LETTERS,
+        "𝔄𝔅ℭ𝔇𝔈𝔉𝔊ℌℑ𝔍𝔎𝔏𝔐𝔑𝔒𝔓𝔔ℜ𝔖𝔗𝔘𝔙𝔚𝔛𝔜ℨ"
+        "𝔞𝔟𝔠𝔡𝔢𝔣𝔤𝔥𝔦𝔧𝔨𝔩𝔪𝔫𝔬𝔭𝔮𝔯𝔰𝔱𝔲𝔳𝔴𝔵𝔶𝔷",
+    ),
 }
 
 LATEX_SYMBOLS = {
@@ -253,7 +258,7 @@ def _read_braced_group(s: str, pos: int) -> tuple[str, int]:
         if m:
             cmd = m.group(0)
             after_cmd = pos + len(cmd)
-            if cmd in (r"\text", r"\mathrm", r"\rm", r"\operatorname", r"\mathbf", r"\boldsymbol", r"\bm", r"\bar", r"\overline", r"\hat", r"\tilde", r"\vec", r"\sqrt", r"\mathcal", r"\mathbb", r"\dot", r"\ddot"):
+            if cmd in (r"\text", r"\mathrm", r"\rm", r"\operatorname", r"\mathbf", r"\boldsymbol", r"\bm", r"\bar", r"\overline", r"\underline", r"\hat", r"\tilde", r"\vec", r"\sqrt", r"\mathcal", r"\mathbb", r"\mathfrak", r"\dot", r"\ddot"):
                 arg, end_pos = _read_braced_group(s, after_cmd)
                 return f"{cmd}{{{arg}}}", end_pos
             return cmd, after_cmd

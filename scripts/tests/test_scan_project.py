@@ -2287,6 +2287,97 @@ console.log('NODE_JS_LOGIC_OK');
             self.assertEqual(by_lang["zh"].curr_rel, "01_zh/paper_v3_zh.md")
             self.assertEqual(by_lang["zh"].prev_rel, "01_zh/paper_v2_zh.md")
 
+    def test_real_corpus_regressions_hyphens_ooxml_latex_deps_and_short_word(self) -> None:
+        """Synthesized regressions from external real-world corpus: <w:noBreakHyphen/> + Chinese 图 1-1 captions, Strict OOXML & alternate doc path, LaTeX \\input child exclusion, and short-Word fallback."""
+        import base64
+        png_1x1 = base64.b64decode(
+            "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+ip1sAAAAASUVORK5CYII="
+        )
+
+        # 1. Word <w:noBreakHyphen/> in Chinese chapter caption "图 1-1" and "图 3-10"
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "zh_hyphen_docx"
+            root.mkdir()
+            rels_xml = (
+                '<?xml version="1.0" encoding="UTF-8"?>'
+                '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
+                '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="media/img1.png"/>'
+                '</Relationships>'
+            )
+            doc_xml = (
+                '<?xml version="1.0" encoding="UTF-8"?>'
+                '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"'
+                ' xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"'
+                ' xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><w:body>'
+                '<w:p><w:pPr><w:outlineLvl w:val="0"/></w:pPr><w:r><w:t>摘要</w:t></w:r></w:p>'
+                '<w:p><w:r><w:t>' + ('本文研究虚构多孔介质流体输运规律，相关结果如图 1' ) + '</w:t><w:noBreakHyphen/><w:t>1 与图 3</w:t><w:noBreakHyphen/><w:t>10 所示。' + ('补充说明文本。' * 40) + '</w:t></w:r></w:p>'
+                '<w:p><w:r><w:drawing><a:blip r:embed="rId1"/></w:drawing></w:r></w:p>'
+                '<w:p><w:r><w:t>图 1</w:t><w:noBreakHyphen/><w:t>1 虚构流程示意图</w:t></w:r></w:p>'
+                '</w:body></w:document>'
+            )
+            with zipfile.ZipFile(root / "thesis_zh.docx", "w") as zf:
+                zf.writestr("word/_rels/document.xml.rels", rels_xml)
+                zf.writestr("word/document.xml", doc_xml)
+                zf.writestr("word/media/img1.png", png_1x1)
+            model = sp.analyze_project(root)
+            self.assertEqual([f.label for f in model["figures"]], ["Fig. 1.1"])
+            self.assertIn("Fig. 3.10", model["diagnostics"]["missing_figures"])
+            self.assertNotIn("Fig. 11", model["diagnostics"]["missing_figures"])
+
+        # 2. ISO Strict OOXML namespace + alternate _rels/.rels document path (word/document2.xml)
+        with tempfile.TemporaryDirectory() as tmp:
+            strict_docx = Path(tmp) / "strict.docx"
+            with zipfile.ZipFile(strict_docx, "w") as zf:
+                zf.writestr(
+                    "_rels/.rels",
+                    '<?xml version="1.0" encoding="UTF-8"?>'
+                    '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
+                    '<Relationship Id="rId1" Type="http://purl.oclc.org/ooxml/officeDocument/relationships/officeDocument" Target="/word/document2.xml"/>'
+                    '</Relationships>',
+                )
+                zf.writestr(
+                    "word/document2.xml",
+                    '<?xml version="1.0" encoding="UTF-8"?>'
+                    '<w:document xmlns:w="http://purl.oclc.org/ooxml/wordprocessingml/main">'
+                    '<w:body><w:p><w:r><w:rPr><w:vanish/></w:rPr><w:t>MTNumberStyle=chapter</w:t></w:r>'
+                    '<w:r><w:t>Strict OOXML alternate path text.</w:t></w:r></w:p></w:body></w:document>',
+                )
+            txt, fail = sp.extract_docx_text_with_reason(strict_docx)
+            self.assertIsNone(fail)
+            self.assertEqual(txt, "Strict OOXML alternate path text.")
+
+        # 3. Multi-file LaTeX must NOT select an \\input-ed English chapter as an independent English manuscript
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "latex_master_child"
+            write_text(
+                root / "thesis-main.tex",
+                "\\documentclass{book}\n\\begin{document}\n"
+                "\\chapter{绪论}\n" + ("这是虚构中文学位论文主稿内容。" * 40) + "\n"
+                "\\input{chapters/en_chap}\n\\end{document}\n",
+            )
+            write_text(
+                root / "chapters" / "en_chap.tex",
+                "\\chapter{English Summary}\n" + ("Synthetic English chapter included by the master thesis file. " * 35) + "\n",
+            )
+            model = sp.analyze_project(root)
+            self.assertEqual([e.rel_path for e in model["active_list"]], ["thesis-main.tex"])
+
+        # 4. Short-Word fallback selects readable short .docx when no standard-length manuscript exists
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "short_word_only"
+            root.mkdir()
+            with zipfile.ZipFile(root / "short_demo.docx", "w") as zf:
+                zf.writestr(
+                    "word/document.xml",
+                    '<?xml version="1.0" encoding="UTF-8"?>'
+                    '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body>'
+                    '<w:p><w:r><w:t>Short synthetic demo manuscript with an equation.</w:t></w:r></w:p>'
+                    '</w:body></w:document>',
+                )
+            model = sp.analyze_project(root)
+            self.assertEqual([e.rel_path for e in model["active_list"]], ["short_demo.docx"])
+            self.assertTrue(any(fs["code"] == "short_word_fallback" for fs in model["diagnostics"]["file_status"]))
+
 
 if __name__ == "__main__":
     unittest.main()

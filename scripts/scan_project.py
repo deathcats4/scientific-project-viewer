@@ -184,15 +184,18 @@ TOKEN_RE = re.compile(
 HEADING_RE = re.compile(r"^(#{1,5})\s+(.+?)\s*$")
 TEX_SECTION_RE = re.compile(r"^\\(?:chapter|(?:sub)*section|paragraph)\*?\{(.+?)\}")
 FIGURE_NUMBER = r"(?P<supp>S?)(?P<first>\d{1,3})(?:\.(?P<second>\d{1,3}))?"
+FIGURE_NUMBER_ZH = r"(?P<supp_zh>S?)(?P<first_zh>\d{1,3})(?:[.\-](?P<second_zh>\d{1,3}))?"
 FIGURE_NUMBER_END = r"(?!\d|\.\d)"
 FIGURE_ID_RE = re.compile(
-    rf"(?:(?:^|[_\-\s/\\])fig(?:ure)?\.?|(?P<chinese>附?图))"
-    rf"[_\-\s]?{FIGURE_NUMBER}{FIGURE_NUMBER_END}(?P<panel>[a-z](?=[_\-\s.\u4e00-\u9fff]|$))?",
+    rf"(?:(?:^|[_\-\s/\\])fig(?:ure)?\.?[_\-\s]?{FIGURE_NUMBER}{FIGURE_NUMBER_END}"
+    rf"|(?P<chinese>附?图)[_\-\s]?{FIGURE_NUMBER_ZH}(?!\d|[.\-]\d))"
+    rf"(?P<panel>[a-z](?=[_\-\s.\u4e00-\u9fff]|$))?",
     re.IGNORECASE,
 )
 FIGURE_CAPTION_RE = re.compile(
-    rf"^(?:fig(?:ure)?\.?|(?P<chinese>附?图))\s*{FIGURE_NUMBER}(?P<panel>[a-z]?){FIGURE_NUMBER_END}"
-    r"(?!\s*[-–—−]\s*S?\d)(?=\s+\S|[:：.。|—–-])",
+    rf"^(?:fig(?:ure)?\.?\s*{FIGURE_NUMBER}(?P<panel>[a-z]?){FIGURE_NUMBER_END}(?!\s*[-–—−]\s*S?\d)"
+    rf"|(?P<chinese>附?图)\s*{FIGURE_NUMBER_ZH}(?P<panel_zh>[a-z]?)(?!\d|[.\-]\d)(?!\s*[–—−]\s*S?\d))"
+    r"(?=\s+\S|[:：.。|—–-])",
     re.IGNORECASE,
 )
 _FIGURE_CAPTION_DELIM_RE = re.compile(r"^\s*[:：.。|—–-]")
@@ -449,10 +452,14 @@ def _extract_docx_para_text(
     """Read the final text projection, preserving scientific run and formula structure."""
     w_ns = f"{{{ns['w']}}}"
     o_ns = "{urn:schemas-microsoft-com:office:office}"
-    r_id_attr = "{http://schemas.openxmlformats.org/officeDocument/2006/relationships}id"
+    r_id_attrs = (
+        "{http://schemas.openxmlformats.org/officeDocument/2006/relationships}id",
+        "{http://purl.oclc.org/ooxml/officeDocument/relationships}id",
+    )
     removed = {f"{w_ns}del", f"{w_ns}moveFrom"}
     accepted = {f"{w_ns}ins", f"{w_ns}moveTo"}
     breaks = {f"{w_ns}tab", f"{w_ns}br"}
+    hyphens = {f"{w_ns}noBreakHyphen", f"{w_ns}softHyphen"}
     text_tags = {f"{w_ns}t", f"{OMML_NAMESPACE}t"}
     script_markers = {"superscript": "^", "subscript": "_"}
     runs: list[tuple[str, str]] = []
@@ -488,7 +495,7 @@ def _extract_docx_para_text(
             ole_el = el.find(f".//{o_ns}OLEObject")
             if ole_el is not None:
                 prog_id = (ole_el.attrib.get("ProgID") or "").lower()
-                rid = ole_el.attrib.get(r_id_attr, "")
+                rid = next((ole_el.attrib[a] for a in r_id_attrs if a in ole_el.attrib), "")
                 is_equation = prog_id.startswith("equation.") or (ole_latex is not None and rid in ole_latex)
                 if is_equation:
                     if ole_stats is not None:
@@ -511,9 +518,15 @@ def _extract_docx_para_text(
         if el.tag in breaks:
             runs.append(("", " "))
             return
+        if el.tag in hyphens:
+            runs.append((script, "-"))
+            return
         if el.tag == f"{w_ns}rPr":
             return
         if el.tag == f"{w_ns}r":
+            vanish = el.find("./w:rPr/w:vanish", ns)
+            if vanish is not None and (vanish.get(f"{w_ns}val") or "1").lower() not in ("0", "false"):
+                return
             align = el.find("./w:rPr/w:vertAlign", ns)
             script = script_markers.get(align.get(f"{w_ns}val", ""), "") if align is not None else ""
         for child in el:
@@ -560,11 +573,42 @@ def _extract_docx_table_md(
     return "\n".join(lines)
 
 
-def _extract_docx_mathtype_ole_map(zf: zipfile.ZipFile) -> dict[str, str]:
-    """Extract and convert MathType OLE (.bin) objects referenced by document.xml.rels."""
-    if "word/_rels/document.xml.rels" not in zf.NameToInfo:
+def _resolve_docx_document_parts(zf: zipfile.ZipFile) -> tuple[str, str]:
+    """Resolve primary document XML member and its .rels path via _rels/.rels (supports alternate paths & Strict OOXML)."""
+    doc_member = "word/document.xml"
+    if "_rels/.rels" in zf.NameToInfo:
+        try:
+            rinfo = zf.getinfo("_rels/.rels")
+            if rinfo.file_size <= 256 * 1024:
+                rbytes = zf.read(rinfo)
+                if b"<!DOCTYPE" not in rbytes[:1024] and b"<!ENTITY" not in rbytes[:1024]:
+                    rroot = ET.fromstring(rbytes)
+                    for rel in rroot:
+                        rtype = rel.get("Type") or ""
+                        target = (rel.get("Target") or "").replace("\\", "/").lstrip("/")
+                        if rtype.endswith("/officeDocument") and target in zf.NameToInfo:
+                            doc_member = target
+                            break
+        except (ET.ParseError, KeyError, RuntimeError):
+            pass
+    doc_p = Path(doc_member)
+    parent = doc_p.parent.as_posix()
+    rels_member = f"{parent}/_rels/{doc_p.name}.rels" if parent and parent != "." else f"_rels/{doc_p.name}.rels"
+    return doc_member, rels_member
+
+
+def _detect_word_ns(root_el: ET.Element) -> str:
+    """Detect Transitional vs ISO Strict WordprocessingML namespace from XML root element."""
+    if root_el.tag.startswith("{") and "}" in root_el.tag:
+        return root_el.tag[1:root_el.tag.index("}")]
+    return "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
+
+
+def _extract_docx_mathtype_ole_map(zf: zipfile.ZipFile, rels_member: str = "word/_rels/document.xml.rels") -> dict[str, str]:
+    """Extract and convert MathType OLE (.bin) objects referenced by the document .rels file."""
+    if rels_member not in zf.NameToInfo:
         return {}
-    rels_info = zf.getinfo("word/_rels/document.xml.rels")
+    rels_info = zf.getinfo(rels_member)
     if rels_info.file_size > 1024 * 1024:
         return {}
     raw_rels = zf.read(rels_info)
@@ -574,13 +618,15 @@ def _extract_docx_mathtype_ole_map(zf: zipfile.ZipFile) -> dict[str, str]:
         rels_root = ET.fromstring(raw_rels)
     except ET.ParseError:
         return {}
+    base_dir = Path(rels_member).parent.parent.as_posix()
     ole_bytes: dict[str, bytes] = {}
     for rel in rels_root:
         rid = rel.get("Id", "")
         target = (rel.get("Target") or "").replace("\\", "/")
         if not rid or not target.lower().endswith(".bin") or "embeddings/" not in target.lower():
             continue
-        member = target if target.startswith("word/") else "word/" + target.lstrip("/")
+        clean_t = target.lstrip("/")
+        member = clean_t if clean_t in zf.NameToInfo else (f"{base_dir}/{clean_t}" if base_dir and base_dir != "." else clean_t)
         if member not in zf.NameToInfo:
             continue
         info = zf.getinfo(member)
@@ -676,7 +722,8 @@ def extract_docx_text_with_reason(path: Path) -> tuple[str | None, dict[str, Any
     xml_limit = 5 * 1024 * 1024
     try:
         with zipfile.ZipFile(path, "r") as zf:
-            if "word/document.xml" not in zf.namelist():
+            doc_member, rels_member = _resolve_docx_document_parts(zf)
+            if doc_member not in zf.NameToInfo:
                 return None, {
                     "code": "corrupt_or_invalid_docx",
                     "reason": "DOCX 缺少正文 word/document.xml（非标准 DOCX 或包结构不完整）",
@@ -684,12 +731,12 @@ def extract_docx_text_with_reason(path: Path) -> tuple[str | None, dict[str, Any
                     "size_bytes": file_size,
                     "limit_bytes": MAX_DOCX_BYTES,
                 }
-            info = zf.getinfo("word/document.xml")
+            info = zf.getinfo(doc_member)
             if info.file_size > xml_limit:
                 xml_mb = info.file_size / (1024 * 1024)
                 return None, {
                     "code": "xml_size_limit_exceeded",
-                    "reason": f"正文 word/document.xml 解压后 {xml_mb:.1f} MiB 超过 5 MiB 上限",
+                    "reason": f"正文 {doc_member} 解压后 {xml_mb:.1f} MiB 超过 5 MiB 上限",
                     "next_step": "请检查是否包含大量修订历史或冗余 XML，在 Word 中清理或另存精简副本后重扫",
                     "size_bytes": info.file_size,
                     "limit_bytes": xml_limit,
@@ -704,8 +751,10 @@ def extract_docx_text_with_reason(path: Path) -> tuple[str | None, dict[str, Any
                     "limit_bytes": MAX_DOCX_BYTES,
                 }
             root_el = ET.fromstring(xml_bytes)
+            ns = {"w": _detect_word_ns(root_el)}
+            w_ns = f"{{{ns['w']}}}"
             style_levels = _parse_docx_style_levels(zf, ns, w_ns)
-            ole_latex = _extract_docx_mathtype_ole_map(zf) if b"OLEObject" in xml_bytes else {}
+            ole_latex = _extract_docx_mathtype_ole_map(zf, rels_member=rels_member) if b"OLEObject" in xml_bytes else {}
     except (zipfile.BadZipFile, ET.ParseError, KeyError, RuntimeError):
         return None, {
             "code": "corrupt_or_invalid_docx",
@@ -1514,6 +1563,47 @@ def pick_manuscripts(
                     "score": round(best_score, 1),
                     "candidates_count": len(cands),
                 }
+
+    # Exclude .tex child files already included via \input/\include by another selected master .tex file
+    if active:
+        included_tex_deps: set[str] = set()
+        for e in active.values():
+            if e.ext == ".tex":
+                deps: set[str] = set()
+                read_tex_with_includes(root, e.abs_path, used_deps=deps)
+                deps.discard(e.rel_path)
+                included_tex_deps |= deps
+        if included_tex_deps:
+            for lang in list(active.keys()):
+                if (
+                    active[lang].ext == ".tex"
+                    and active[lang].rel_path in included_tex_deps
+                    and debug_scores.get(lang, {}).get("source") == "heuristic"
+                ):
+                    del active[lang], debug_scores[lang]
+
+    # Short-Word fallback: when no standard manuscript passed thresholds at all, fall back to readable non-auxiliary .docx files
+    if not active and words.short_candidates:
+        words.groups.clear()
+        words.edges.clear()
+        for e_short, txt_short, sc_short in words.short_candidates:
+            words.add(e_short, txt_short, max(sc_short, 25.0), pinned=True)
+        fb_scored: dict[str, list[tuple[float, FileEntry]]] = {"en": [], "zh": []}
+        for sc_fb, cand_fb in words.group(pins, min_score=None):
+            fb_scored[cand_fb.lang].append((sc_fb, cand_fb))
+        for lang in ("en", "zh"):
+            if fb_scored[lang]:
+                fb_scored[lang].sort(key=lambda item: (item[0], item[1].mtime, item[1].word_count), reverse=True)
+                best_sc, best_e = fb_scored[lang][0]
+                active[lang] = best_e
+                debug_scores[lang] = {"source": "heuristic-short-fallback", "rel": best_e.rel_path, "score": round(best_sc, 1)}
+                selection_notices.append({
+                    "scope": "active",
+                    "code": "short_word_fallback",
+                    "rel": best_e.rel_path,
+                    "message": f"目录内未发现常规篇幅稿件，已按短稿兜底选中 {best_e.rel_path}",
+                    "next_step": "如需审阅其他文件，请通过 --manuscript <相对路径> 显式指定",
+                })
     meta["selection_notices"] = selection_notices
 
     unpaired = words.unpaired(active)
@@ -1666,9 +1756,15 @@ def _fmt_fig_num(num_key: tuple[int, int]) -> str:
 
 
 def _figure_label_from_match(match: re.Match[str]) -> tuple[str, tuple[int, tuple[int, int], str]]:
-    is_supp = bool(match["supp"]) or match["chinese"] == "附图"
-    num_key = _fig_num_key(match["first"], match["second"])
-    panel = (match["panel"] or "").lower()
+    gd = match.groupdict()
+    is_zh = bool(gd.get("chinese"))
+    supp = gd.get("supp_zh") if is_zh else gd.get("supp")
+    first = gd.get("first_zh") if is_zh else gd.get("first")
+    second = gd.get("second_zh") if is_zh else gd.get("second")
+    panel = (gd.get("panel_zh") if (is_zh and "panel_zh" in gd) else gd.get("panel")) or ""
+    is_supp = bool(supp) or gd.get("chinese") == "附图"
+    num_key = _fig_num_key(first, second)
+    panel = panel.lower()
     return f"Fig. {'S' if is_supp else ''}{_fmt_fig_num(num_key)}{panel}", (int(is_supp), num_key, panel)
 
 
@@ -1712,11 +1808,25 @@ def _extract_cited_figure_refs(active_texts: list[str]) -> tuple[set[tuple[int, 
         re.IGNORECASE,
     )
 
-    def _expand_num_list(expr: str, dest: set[tuple[int, int]], is_supp: bool) -> None:
+    # Detect whether Chinese hyphenated chapter numbering (e.g. "图 1-1", "图 3-10") is used in captions
+    has_zh_hyphen_captions = any(
+        re.search(r"(?:^|\n)附?图\s*S?\d{1,3}-\d{1,3}(?!\d|-\d)(?:\s+\S|[:：.。])", txt)
+        for txt in active_texts
+    )
+
+    def _expand_num_list(expr: str, dest: set[tuple[int, int]], is_supp: bool, is_chinese: bool = False) -> None:
         cleaned = re.sub(r"\bS", "", expr, flags=re.IGNORECASE)
         for token in re.split(r"[,、&]|\band\b|和", cleaned, flags=re.IGNORECASE):
             tok = token.strip()
             if not tok:
+                continue
+            m_zh_ch = re.match(r"^(\d{1,3})-(\d{1,3})([a-zA-Z]?)$", tok) if is_chinese else None
+            if m_zh_ch and (has_zh_hyphen_captions or int(m_zh_ch.group(1)) >= int(m_zh_ch.group(2))):
+                num_key = _fig_num_key(m_zh_ch.group(1), m_zh_ch.group(2))
+                dest.add(num_key)
+                panel = m_zh_ch.group(3).lower()
+                if panel:
+                    cited_panels.add(f"Fig. {'S' if is_supp else ''}{_fmt_fig_num(num_key)}{panel}")
                 continue
             m_rng = re.match(r"^(\d{1,3})(?:\.(\d{1,3}))?\s*[-–—−]\s*(\d{1,3})(?:\.(\d{1,3}))?$", tok)
             if m_rng:
@@ -1742,9 +1852,9 @@ def _extract_cited_figure_refs(active_texts: list[str]) -> tuple[set[tuple[int, 
 
     for txt in active_texts:
         for m in main_group_re.finditer(txt):
-            _expand_num_list(m.group(1) or m.group(2) or "", cited_nums, is_supp=False)
+            _expand_num_list(m.group(1) or m.group(2) or "", cited_nums, is_supp=False, is_chinese=bool(m.group(2)))
         for m in supp_group_re.finditer(txt):
-            _expand_num_list(m.group(1) or m.group(2) or "", cited_supp, is_supp=True)
+            _expand_num_list(m.group(1) or m.group(2) or "", cited_supp, is_supp=True, is_chinese=bool(m.group(2)))
     return cited_nums, cited_supp, cited_panels
 
 
@@ -1769,10 +1879,19 @@ def embedded_word_figures(entry: FileEntry) -> list[FigureItem]:
                     raise ValueError("unsupported XML")
                 return ET.fromstring(data)
 
-            rels = {r.get("Id"): r.get("Target", "") for r in xml("word/_rels/document.xml.rels", 512 * 1024)
+            doc_member, rels_member = _resolve_docx_document_parts(z)
+            base_dir = Path(doc_member).parent.as_posix()
+            rels_root = xml(rels_member, 512 * 1024)
+            rels = {r.get("Id"): r.get("Target", "") for r in rels_root
                     if r.get("Id") and r.get("Type", "").endswith("/image")
                     and r.get("TargetMode", "Internal") == "Internal"}
-            body = xml("word/document.xml", 5 * 1024 * 1024).find("w:body", ns)
+            doc_root = xml(doc_member, 5 * 1024 * 1024)
+            w_ns_uri = _detect_word_ns(doc_root)
+            a_ns_uri = "http://purl.oclc.org/ooxml/drawingml/main" if "purl.oclc.org" in w_ns_uri else "http://schemas.openxmlformats.org/drawingml/2006/main"
+            r_ns_uri = "http://purl.oclc.org/ooxml/officeDocument/relationships" if "purl.oclc.org" in w_ns_uri else "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
+            ns = {"a": a_ns_uri, "w": w_ns_uri}
+            rid = f"{{{r_ns_uri}}}embed"
+            body = doc_root.find("w:body", ns)
             if body is None:
                 return []
             for image, caption in zip(body, list(body)[1:]):
@@ -1787,10 +1906,10 @@ def embedded_word_figures(entry: FileEntry) -> list[FigureItem]:
                 if label in items:
                     ambiguous.add(label)
                     continue
-                target = rels.get(pics[0].get(rid), "")
+                target = rels.get(pics[0].get(rid), "").replace("\\", "/")
                 if not re.fullmatch(r"media/[^/\\]+[.](?:jpe?g|png|emf)", target, re.I):
                     continue
-                member = "word/" + target
+                member = f"{base_dir}/{target}" if base_dir and base_dir != "." else target
                 if member not in z.NameToInfo:
                     continue
                 info = z.getinfo(member)
