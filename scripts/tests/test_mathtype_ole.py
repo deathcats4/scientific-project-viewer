@@ -367,21 +367,39 @@ class MathTypeOleTests(unittest.TestCase):
         self.assertIn("<table", pmat_html)
         self.assertNotIn("math-raw", pmat_html)
 
-        # 5. Legacy Microsoft Equation Editor 3.0 (MTEF v3: 5-byte header, packed tag/opts, 16-bit CHAR, no tmpl_opts)
-        def m3_char(code16: int, tf_style: int = 3) -> bytes:
-            return bytes([2, (tf_style + 128) & 0xFF]) + struct.pack("<H", code16)
+        # 5. Legacy Microsoft Equation Editor 3.0 (MTEF v3: selector 14=FRACT, 13=ROOT, 15=SCRIPT, xfAUTO=0x10, tmpl_opts byte)
+        def m3_char(code16: int, tf_style: int = 3, tag_byte: int = 0x12) -> bytes:
+            return bytes([tag_byte, (tf_style + 128) & 0xFF]) + struct.pack("<H", code16)
 
         eq_v3 = (
-            bytes([3, 1, 1, 3, 0])  # MTEF v3 header
-            + bytes([1])            # LINE (opts=0)
-            + bytes([3, 11, 0])     # TMPL tmFRACT (v3: selector=11, variation=0, no tmpl_opts)
+            bytes([3, 1, 1, 3, 10])      # MTEF v3 header
+            + bytes([10, 1])             # FULL + LINE
+            + bytes([3, 14, 0, 0])       # v3 tmFRACT (14), variation=0, tmpl_opts=0
             + bytes([1]) + m3_char(ord("a")) + bytes([0])
             + bytes([1]) + m3_char(ord("b")) + bytes([0])
-            + bytes([0])            # END TMPL
-            + bytes([0])            # END LINE
-            + bytes([0])            # END stream
+            + bytes([0])                 # END TMPL
+            + bytes([0, 0])              # END LINE + END stream
         )
         self.assertEqual(mto.parse_mtef_to_latex(eq_v3), r"\frac{a}{b}")
+
+        # 5b. MTEF v5 FUTURE extension record (tag=100) + Euclid Math fonts via FONT_STYLE_DEF + 28-byte EQNOLEFILEHDR unwrap
+        euclid_stream = (
+            struct.pack("<H", 28) + b"\x00" * 26  # 28-byte EQNOLEFILEHDR
+            + m5_hdr()
+            + bytes([100, 3, 0, 0, 0])            # FUTURE record (tag=100, len=3, payload=00 00 00)
+            + m5_font_def(5, "Euclid Math Two")   # FONT_DEF #1 -> \mathbb
+            + m5_font_def(5, "Euclid Fraktur")    # FONT_DEF #2 -> \mathfrak
+            + bytes([8, 1, 0])                    # FONT_STYLE_DEF #1 -> FONT_DEF #1
+            + bytes([8, 2, 0])                    # FONT_STYLE_DEF #2 -> FONT_DEF #2
+            + m5_line(
+                m5_char(0xF080, opts=0x04, tf_style=-1, font_pos=ord("R")),
+                m5_char(ord("+")),
+                m5_char(0xF020, opts=0x04, tf_style=-2, font_pos=ord("g")),
+            )
+            + bytes([0])
+        )
+        self.assertEqual(mto.parse_mtef_to_latex(euclid_stream), r"\mathbb{R}+\mathfrak{g}")
+        self.assertIn("𝔤", rr.render_latex_expr(r"\mathbb{R}+\mathfrak{g}"))
 
         # 6. Malformed/truncated MTEF returns empty safely
         self.assertEqual(mto.parse_mtef_to_latex(b""), "")

@@ -132,6 +132,7 @@ class WordIndex:
         self.counts = Counter()
         self.unreadable: list[str] = []
         self.unreadable_details: list[dict[str, Any]] = []
+        self.short_candidates: list[tuple[FileEntry, str, float]] = []
         self.selected: dict[str, dict[str, Any]] = {}
 
     def add_unreadable(
@@ -171,6 +172,8 @@ class WordIndex:
             return
         if not pinned and (len(prose) < 240 or (not structure and score < 25 and len(prose) < 1200)):
             self.counts["insufficient_prose"] += 1
+            if len(body.strip()) >= 12 and score > -500:
+                self.short_candidates.append((e, text, score))
             return
         digest = hashlib.sha256()
         try:
@@ -195,7 +198,7 @@ class WordIndex:
         self.docs[e.rel_path] = _Document(e, digest.hexdigest(), hashlib.sha256(text.encode()).hexdigest(),
                                           _fingerprint(prose), title, quality, _modified(e.abs_path))
 
-    def group(self, pins: list[str]) -> list[tuple[float, FileEntry]]:
+    def group(self, pins: list[str], min_score: float | None = 25.0) -> list[tuple[float, FileEntry]]:
         unique: dict[str, _Document] = {}
 
         def preference(rel: str) -> tuple:
@@ -245,7 +248,7 @@ class WordIndex:
                         remaining.remove(neighbor)
             members.sort(key=lambda r: self.docs[r].order, reverse=True)
             self.groups.append(members)
-            eligible = [self.docs[r] for r in members if self.docs[r].score >= 25]
+            eligible = [self.docs[r] for r in members if min_score is None or self.docs[r].score >= min_score]
             if eligible:
                 best = max(d.score for d in eligible) + min(36, (len(members) - 1) * 9)
                 candidates.append((best, eligible[0].entry))
