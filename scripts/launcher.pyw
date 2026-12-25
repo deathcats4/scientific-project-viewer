@@ -15,7 +15,6 @@ from tkinter import filedialog, messagebox
 
 HERE = pathlib.Path(__file__).resolve().parent
 SCAN = HERE / "scan_project.py"
-OUT_DIR = pathlib.Path.home() / "AppData" / "Local" / "Temp" / "scientific-project-viewer"
 
 
 def pick():
@@ -32,14 +31,12 @@ def pick():
 
 def main():
     for folder in pick():
-        folder = pathlib.Path(folder)
-        OUT_DIR.mkdir(parents=True, exist_ok=True)
-        out = OUT_DIR / f"{folder.name}.html"
         try:
             subprocess.run([sys.executable, "-B", "-X", "utf8", str(SCAN),
-                            "--root", str(folder), "--out", str(out), "--open"], check=True)
+                            "--root", folder, "--open"], check=True)
         except subprocess.CalledProcessError as exc:
-            messagebox.showerror("科研审阅看板", f"{folder.name} 扫描失败（退出码 {exc.returncode}）")
+            name = pathlib.Path(folder).name or folder
+            messagebox.showerror("科研审阅看板", f"{name} 扫描失败（退出码 {exc.returncode}）")
 
 
 if __name__ == "__main__":

@@ -14,6 +14,7 @@ import urllib.error
 import urllib.request
 import zipfile
 from pathlib import Path
+from unittest.mock import patch
 
 SCRIPTS_DIR = Path(__file__).resolve().parents[1]
 if str(SCRIPTS_DIR) not in sys.path:
@@ -1322,6 +1323,7 @@ assert.strictEqual(pane.scrollTop, 980);
                 names = zf.namelist()
             self.assertTrue(any(n.endswith("templates/workbench.html") for n in names))
             self.assertTrue(any(n.endswith("scripts/build_skill_zip.py") for n in names))
+            self.assertIn("scientific-project-viewer/scripts/launcher.pyw", names)
             self.assertIn("scientific-project-viewer/scripts/read_comments.py", names)
             self.assertIn("scientific-project-viewer/scripts/tests/test_read_comments.py", names)
             self.assertTrue(any(n.endswith("scripts/measurement_changes.py") for n in names))
@@ -1435,6 +1437,26 @@ assert.strictEqual(pane.scrollTop, 980);
             self.assertFalse(sp.is_path_within(out_p, fake_root))
             self.assertFalse(sp.is_path_within(inb_p, fake_root))
             self.assertFalse(fake_root.exists())
+
+    def test_default_html_keeps_same_named_projects_separate(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            first = base / "first" / "paper"
+            second = base / "second" / "paper"
+            write_text(first / "manuscript_v1.md", "# First project\n\nFirst manuscript.\n")
+            write_text(second / "manuscript_v1.md", "# Second project\n\nSecond manuscript.\n")
+            with patch.object(sp.tempfile, "gettempdir", return_value=tmp), patch.object(sp.webbrowser, "open") as launch:
+                self.assertEqual(sp.main(["--root", str(first), "--open"]), 0)
+                first_out = sp.default_output_path(first)
+                first_page = first_out.read_bytes()
+                self.assertEqual(sp.main(["--root", str(second), "--open"]), 0)
+                second_out = sp.default_output_path(second)
+            self.assertNotEqual(first_out, second_out)
+            self.assertEqual(first_out.read_bytes(), first_page)
+            self.assertNotEqual(second_out.read_bytes(), first_page)
+            self.assertEqual([call.args[0] for call in launch.call_args_list], [first_out.as_uri(), second_out.as_uri()])
+            for project in (first, second):
+                self.assertEqual(list(project.iterdir()), [project / "manuscript_v1.md"])
 
     def test_v111_p0_title_edit_empty_parent_heading_and_fence_safety(self) -> None:
         """v1.1.1 P0: Preserves paper title edits & empty parent headings; restricts 英文摘要 relabeling; ignores headings inside code fences."""

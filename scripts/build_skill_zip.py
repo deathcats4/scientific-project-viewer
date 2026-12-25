@@ -17,6 +17,7 @@ ALLOWLIST_FILES = (
     "CLI_JSON.md",
     "WORD_DISCOVERY.md",
     "scripts/scan_project.py",
+    "scripts/launcher.pyw",
     "scripts/read_comments.py",
     "scripts/tests/test_read_comments.py",
     "scripts/word_discovery.py",

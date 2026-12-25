@@ -3325,7 +3325,8 @@ def serialize_summary(model: dict[str, Any]) -> dict[str, Any]:
 def default_output_path(root: Path) -> Path:
     """Compute default HTML output path without creating directories before boundary validation."""
     slug = re.sub(r"[^\w\u4e00-\u9fff-]+", "_", root.name).strip("_") or "project"
-    return Path(tempfile.gettempdir()) / "scientific-project-viewer" / f"{slug}.html"
+    filename = f"{slug[:80]}-{compute_project_id(root)}.html"
+    return Path(tempfile.gettempdir()) / "scientific-project-viewer" / filename
 
 
 def main(argv: list[str] | None = None) -> int:
