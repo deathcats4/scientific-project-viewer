@@ -5569,6 +5569,7 @@
         });
         document.getElementById("btn-toggle-rail").style.display = (viewName === "review" || viewName === "figures") ? "" : "none";
         if (viewName === "figures") renderFiguresView();
+        else if (viewName === "learning" && openLearning) openLearning();
         else if (viewName === "timeline") renderTimelineView();
         else if (viewName === "files") renderFilesView();
       }
@@ -7060,6 +7061,8 @@
       }
 
       // Boot
+      var openLearning;
+      /*SPV_LEARNING*/
       initTopbar();
       var initMs = currentMs();
       var savedSecOk = SAVED_PREFS.activeSectionId && initMs && initMs.sections.some(function (s) { return s.id === SAVED_PREFS.activeSectionId; });
@@ -7077,7 +7080,10 @@
         updateScrollSpyAndProgress();
       }
       if (LIVE) {
-        loadLiveComments().finally(restoreDrafts);
+        loadLiveComments().finally(function () {
+          restoreDrafts();
+          if (openLearning && location.hash === "#learning" && state.view === "review") switchView("learning");
+        });
         startLivePolling();
       } else restoreDrafts();
     })();

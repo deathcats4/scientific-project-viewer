@@ -26,14 +26,17 @@ ALLOWLIST_FILES = (
     "scripts/PAPERDIFF_LICENSE.txt",
     "scripts/mathtype_ole.py",
     "scripts/live_server.py",
+    "scripts/learning.py",
     "scripts/history_extractor.py",
     "scripts/rich_render.py",
     "scripts/build_skill_zip.py",
     "scripts/tests/test_scan_project.py",
+    "scripts/tests/test_learning.py",
     "scripts/tests/test_word_discovery.py",
     "scripts/tests/test_measurement_changes.py",
     "scripts/tests/test_mathtype_ole.py",
     "templates/workbench.html",
+    "templates/learning.js",
 )
 
 

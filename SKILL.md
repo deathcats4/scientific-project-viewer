@@ -20,6 +20,9 @@ metadata:
 | 盘点 Word 稿件候选或追踪两次索引变化 | 索引：`scan_project.py --root <项目目录> --index-only --json <项目外路径>/index.json`。对比时加 `--since-index <旧索引>`，将结果写入一个新的 `--json` 路径 |
 | 生成给导师查看的脱敏网页 | `scan_project.py --root <项目目录> --share --out <项目外路径>/paper_share.html` |
 | 读取作者指定的实时批注 | 使用 `read_comments.py`，参数和输出见 [CLI_JSON.md](CLI_JSON.md) |
+| 查看作者反馈、样刊学习或版面依据 | 启动实时看板，使用 `LIVE_URL` 后加 `#learning`。离线及分享页不嵌入个人经验库 |
+
+“写作经验”由本机实时服务提供。作者可从已保存批注提炼要求、手动整理聊天建议，或允许配套写作 Skill 在当前项目提出候选。没有全局监听。仅作者确认的本项目要求和跨项目偏好对后续写作生效。不得替作者启用采集、确认或扩大范围。个人记录保存在论文目录外的 `~/.scientific-project-viewer/learning-v1/rules/`。具体边界见 [README](README.md#写作经验)。
 
 远程或隔离环境无法确认浏览器能访问其 `127.0.0.1` 时使用离线 HTML，通过宿主支持的文件链接或下载方式交付。`--share` 用于生成脱敏网页，不要把普通 JSON 摘要或 Word 索引当作分享文件。
 

@@ -1,0 +1,170 @@
+import http.client
+import json
+from pathlib import Path
+import sys
+import tempfile
+import threading
+import unittest
+from unittest.mock import patch
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from learning import Library
+import live_server as ls
+import scan_project as sp
+
+
+class LearningTest(unittest.TestCase):
+    def setUp(self):
+        td = tempfile.TemporaryDirectory()
+        self.addCleanup(td.cleanup)
+        home = Path(td.name)
+        mocked = patch.object(Path, "home", return_value=home)
+        mocked.start()
+        self.addCleanup(mocked.stop)
+        for name in ("one", "two"):
+            (home / name).mkdir()
+        self.a, self.b = Library(home / "one"), Library(home / "two")
+        self.row = dict(rule="Use an external key", context="scatterplots", category="图件",
+                        status="candidate", source="example source")
+
+    def test_scope_history_and_retirement(self):
+        a, b = self.a, self.b
+        a.set_capture(True)
+        self.assertTrue(a.read()["capture"])
+        self.assertFalse(b.read()["capture"])
+        row = a.save(self.row)
+        self.assertEqual([], b.read()["cards"])
+        with self.assertRaises(ValueError):
+            a.save(dict(row, status="personal"))
+        new = a.save(dict(row, status="personal", rule="Use an unboxed key", confirm=True))
+        self.assertEqual(len(new["history"]), 1)
+        shared = b.read()["cards"][0]
+        self.assertNotIn("example source", str(shared))
+        self.assertNotIn("external key", str(shared))
+        with self.assertRaises(ValueError):
+            b.save(dict(shared, status="retired"))
+        with self.assertRaises(FileExistsError):
+            a.save(row)
+        a.save(dict(new, status="retired"))
+        self.assertFalse(b.read()["cards"])
+        self.assertEqual([], list(a.root.iterdir()))
+        a.set_capture(False)
+        self.assertFalse(a.read()["capture"])
+
+    def test_evidence_and_read_only(self):
+        root = self.a.root
+        (root / "LAYOUT-PROFILE.md").write_text(
+            "| outside |\n<!-- LAYOUT-NOTES:START -->\n| a | b | c | d | e |\n<!-- LAYOUT-NOTES:END -->")
+        (root / ".manuscript_lint.baseline.json").write_text(json.dumps({
+            "sections":{"Results":{"sources":[{"path":"private/example.pdf", "share_percent":100}]}}}))
+        data = self.a.read()
+        self.assertEqual(data["notes"], [["a", "b", "c", "d", "e"]])
+        self.assertEqual(data["sections"][0]["samples"][0]["name"], "example.pdf")
+        self.assertFalse(self.a.folder.exists())
+        with self.assertRaises(ValueError):
+            Library(Path.home()).save(self.row)
+        with self.assertRaises(ValueError):
+            self.a.save(dict(self.row, id="../outside"))
+
+    def test_live_api_auth_keepalive_and_html_isolation(self):
+        root = self.a.root
+        (root / "manuscript_v01.md").write_text("# Draft\n\n## Discussion\n\n" + "Sample text. " * 30, encoding="utf-8")
+        (root / "LAYOUT-PROFILE.md").write_text(
+            "<!-- LAYOUT-NOTES:START -->\n| 轴线 | 示例第 1 页 | 显示主刻度 | 定量图 | 检查刻度方向 |\n<!-- LAYOUT-NOTES:END -->",
+            encoding="utf-8",
+        )
+        (root / "AUTHOR-VOICE.md").write_text("# Author Voice\n", encoding="utf-8")
+        (root / ".manuscript_lint.baseline.json").write_text(
+            json.dumps({"sections": {"Abstract": {"extractor": "section-scope-2", "sources": [{"path": "demo.pdf", "en_words": 200, "sentences": 8, "share_percent": 100, "zh_chars": 0}]}}}),
+            encoding="utf-8",
+        )
+        inbox = Path.home() / "inbox.json"
+        inbox.write_text(json.dumps({"revision": 1, "comments": [{"comment_id": "c-1", "target_type": "document", "body": "图例不要边框"}]}), encoding="utf-8")
+        tpl = Path(__file__).resolve().parents[2] / "templates" / "workbench.html"
+        state = ls.LiveWorkbenchState(root, inbox, sp.SKIP_DIRS, sp.analyze_project, sp.build_workbench_payload, tpl)
+        server = ls.create_live_server(state, port=0)
+        th = threading.Thread(target=server.serve_forever, kwargs={"poll_interval": 0.05}, daemon=True)
+        th.start()
+        origin = f"http://127.0.0.1:{server.server_port}"
+        try:
+            def req(method: str, path: str, body: dict | None = None, headers: dict | None = None):
+                conn = http.client.HTTPConnection("127.0.0.1", server.server_port, timeout=5)
+                try:
+                    raw = json.dumps(body).encode("utf-8") if body is not None else None
+                    hdrs = {"Content-Type": "application/json"} if raw is not None else {}
+                    if headers:
+                        hdrs.update(headers)
+                    conn.request(method, path, body=raw, headers=hdrs)
+                    resp = conn.getresponse()
+                    data = resp.read()
+                    return resp.status, dict(resp.getheaders()), data
+                finally:
+                    conn.close()
+
+            status, _, raw = req("GET", "/api/learning")
+            self.assertEqual(status, 200)
+            payload = json.loads(raw.decode("utf-8"))
+            self.assertFalse(payload["capture"])
+            self.assertEqual(len(payload["notes"]), 1)
+            self.assertEqual(payload["sections"][0]["samples"][0]["name"], "demo.pdf")
+
+            # Early 403 rejection must close the connection so follow-up POSTs never see leftover body bytes
+            status1, hdrs1, _ = req("POST", "/api/learning", {"capture": True}, {"Origin": origin})
+            self.assertEqual(status1, 403)
+            self.assertEqual(hdrs1.get("Connection", "").lower(), "close")
+            status2, hdrs2, _ = req("POST", "/api/learning", {"capture": True})
+            self.assertEqual(status2, 403)
+            self.assertEqual(hdrs2.get("Connection", "").lower(), "close")
+
+            auth = {"Origin": origin, "X-SPV-Token": state.csrf_token}
+            status, _, raw = req("POST", "/api/learning", {"capture": True}, auth)
+            self.assertEqual(status, 200)
+            self.assertTrue(json.loads(raw.decode("utf-8"))["capture"])
+            self.assertFalse(self.b.read()["capture"])
+
+            secret_rule = "讨论保留影响判断的关键数值"
+            status, _, raw = req(
+                "POST",
+                "/api/learning",
+                {"rule": secret_rule, "context": "讨论段", "category": "文风", "status": "personal", "source": "批注 · c-1", "confirm": False},
+                auth,
+            )
+            self.assertEqual(status, 400)
+            status, _, raw = req(
+                "POST",
+                "/api/learning",
+                {"rule": secret_rule, "context": "讨论段", "category": "文风", "status": "personal", "source": "批注 · c-1", "confirm": True},
+                auth,
+            )
+            self.assertEqual(status, 200)
+            saved = json.loads(raw.decode("utf-8"))
+            self.assertEqual(saved["revision"], 1)
+
+            # Stale revision triggers 409
+            status, _, _ = req(
+                "POST",
+                "/api/learning",
+                {"id": saved["id"], "revision": 0, "rule": secret_rule, "context": "讨论段", "category": "文风", "status": "retired", "source": "批注 · c-1"},
+                auth,
+            )
+            self.assertEqual(status, 409)
+
+            # Live page injects learning module; offline & share HTML omit personal rules and learning module
+            status, _, live_html = req("GET", "/")
+            self.assertEqual(status, 200)
+            self.assertIn("data-view=\"learning\"", live_html.decode("utf-8"))
+            model = sp.analyze_project(root)
+            offline_html = sp.render_html_document(model, share_mode=False)
+            share_html = sp.render_html_document(model, share_mode=True)
+            for html_doc in (offline_html, share_html):
+                self.assertNotIn(secret_rule, html_doc)
+                self.assertNotIn("data-view=\"learning\"", html_doc)
+
+            # Profile files are not misclassified as manuscripts and inbox stays untouched
+            ms_names = {m.get("rel_path", "") for m in model.get("manuscripts", [])}
+            self.assertNotIn("LAYOUT-PROFILE.md", ms_names)
+            self.assertNotIn("AUTHOR-VOICE.md", ms_names)
+            self.assertEqual(len(state.read_comments()[1]["comments"]), 1)
+        finally:
+            server.shutdown()
+            server.server_close()

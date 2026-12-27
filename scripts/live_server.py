@@ -25,6 +25,7 @@ import urllib.parse
 import webbrowser
 from pathlib import Path
 from typing import Any, Callable
+from learning import Library
 
 MAX_POST_BYTES = 512 * 1024
 MAX_FINGERPRINT_FILES = 4000
@@ -358,6 +359,9 @@ class LiveWorkbenchState:
                 "csrf_token": self.csrf_token,
             }
             template = self.template_path.read_text(encoding="utf-8")
+            if "/*SPV_LEARNING*/" in template:
+                module = Path(__file__).resolve().parents[1] / "templates" / "learning.js"
+                template = template.replace("/*SPV_LEARNING*/", module.read_text(encoding="utf-8"))
             safe_json = json.dumps(payload, ensure_ascii=False).replace("</", "<\\/")
             title = model["project_name"]
             if model["version_tag"]:
@@ -598,21 +602,38 @@ def create_live_server(state: LiveWorkbenchState, port: int = 0) -> http.server.
             host = (self.headers.get("Host") or "").strip().lower()
             return host in self._allowed_hosts()
 
-        def _send_bytes(self, code: int, body: bytes, content_type: str, etag: str | None = None) -> None:
+        def _send_bytes(
+            self,
+            code: int,
+            body: bytes,
+            content_type: str,
+            etag: str | None = None,
+            close: bool = False,
+        ) -> None:
+            if close:
+                self.close_connection = True
             self.send_response(code)
             self.send_header("Content-Type", content_type)
             self.send_header("Content-Length", str(len(body)))
             self.send_header("Cache-Control", "no-store")
             self.send_header("X-Content-Type-Options", "nosniff")
+            if close:
+                self.send_header("Connection", "close")
             if etag:
                 self.send_header("ETag", etag)
             self.end_headers()
             if body:
                 self.wfile.write(body)
 
-        def _send_json(self, code: int, obj: dict[str, Any], etag: str | None = None) -> None:
+        def _send_json(
+            self,
+            code: int,
+            obj: dict[str, Any],
+            etag: str | None = None,
+            close: bool = False,
+        ) -> None:
             raw = json.dumps(obj, ensure_ascii=False).encode("utf-8")
-            self._send_bytes(code, raw, "application/json; charset=utf-8", etag=etag)
+            self._send_bytes(code, raw, "application/json; charset=utf-8", etag=etag, close=close)
 
         def do_GET(self) -> None:
             if not self._check_host():
@@ -632,6 +653,15 @@ def create_live_server(state: LiveWorkbenchState, port: int = 0) -> http.server.
                     self._send_bytes(304, b"", "application/json; charset=utf-8", etag=etag)
                     return
                 self._send_json(200, {"rev_token": fp}, etag=etag)
+                return
+
+            if path == "/api/learning":
+                try:
+                    data = Library(state.root).read()
+                except (ValueError, OSError, KeyError, TypeError):
+                    self._send_json(400, {"error": "library_unavailable"})
+                    return
+                self._send_json(200, data)
                 return
 
             if path == "/api/state":
@@ -689,36 +719,36 @@ def create_live_server(state: LiveWorkbenchState, port: int = 0) -> http.server.
 
         def do_POST(self) -> None:
             if not self._check_host():
-                self._send_json(403, {"error": "forbidden_host"})
+                self._send_json(403, {"error": "forbidden_host"}, close=True)
                 return
 
             path = self.path.split("?", 1)[0]
-            if path not in ("/api/comments", "/api/drafts"):
-                self._send_json(404, {"error": "not_found"})
+            if path not in ("/api/comments", "/api/drafts", "/api/learning"):
+                self._send_json(404, {"error": "not_found"}, close=True)
                 return
 
             origin = (self.headers.get("Origin") or "").strip().lower()
             if origin not in self._allowed_origins():
-                self._send_json(403, {"error": "forbidden_origin"})
+                self._send_json(403, {"error": "forbidden_origin"}, close=True)
                 return
 
             token = (self.headers.get("X-SPV-Token") or "").strip()
             if not secrets.compare_digest(token, state.csrf_token):
-                self._send_json(403, {"error": "invalid_csrf_token"})
+                self._send_json(403, {"error": "invalid_csrf_token"}, close=True)
                 return
 
             ctype = (self.headers.get("Content-Type") or "").lower()
             if "application/json" not in ctype:
-                self._send_json(415, {"error": "unsupported_media_type"})
+                self._send_json(415, {"error": "unsupported_media_type"}, close=True)
                 return
 
             try:
                 length = int(self.headers.get("Content-Length") or "0")
             except ValueError:
-                self._send_json(400, {"error": "invalid_content_length"})
+                self._send_json(400, {"error": "invalid_content_length"}, close=True)
                 return
             if length <= 0 or length > MAX_POST_BYTES:
-                self._send_json(413, {"error": "payload_too_large"})
+                self._send_json(413, {"error": "payload_too_large"}, close=True)
                 return
 
             raw_body = self.rfile.read(length)
@@ -728,6 +758,21 @@ def create_live_server(state: LiveWorkbenchState, port: int = 0) -> http.server.
                 self._send_json(400, {"error": "invalid_json"})
                 return
 
+            if path == "/api/learning" and isinstance(body, dict):
+                try:
+                    library = Library(state.root)
+                    if "capture" in body:
+                        self._send_json(200, library.set_capture(body["capture"]))
+                        return
+                    row = library.save(body)
+                except FileExistsError:
+                    self._send_json(409, {"error": "refresh_first"})
+                    return
+                except (ValueError, OSError, KeyError, TypeError):
+                    self._send_json(400, {"error": "invalid_learning_record"})
+                    return
+                self._send_json(200, {"id": row["id"], "revision": row["revision"]})
+                return
             if path == "/api/drafts" and isinstance(body, dict):
                 code, resp = state.drafts(body)
                 self._send_json(code, resp)

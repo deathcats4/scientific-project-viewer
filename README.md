@@ -7,6 +7,19 @@
 
 [为什么修改 Word 识别方式、如何留存两次扫描及验证结果](WORD_DISCOVERY.md)
 
+## 写作经验
+
+运行 `python scripts/scan_project.py --root "<项目目录>" --serve`，打开打印的地址后点“写作经验”，也可在地址后加 `#learning`。实时版提供四个入口。
+
+- **我的要求**　按分类、状态和关键词筛选。可以手动整理一条聊天要求。调整后展开查看变化，停用会保留记录。
+- **从批注整理**　选一条已保存的批注，提炼为具体要求，补充适用条件和例外。仅按关键词建议分类。原批注、草稿和改稿回执保持独立。
+- **版面依据**　展示项目 `LAYOUT-PROFILE.md` 和 `VENUE-PROFILE.md` 的 `LAYOUT-NOTES` 五列表格。
+- **样刊统计**　读取 `.manuscript_lint.baseline.json` 的章节、样本贡献、句数和跳过原因。展示缓存不等于复核原页。
+
+需要后续聊天建议时，勾选项目开关。配套 scientific-manuscript-editor 的 Agent 通过 `scripts/author_feedback.py --root "<项目目录>" --check` 读取开关和已采用要求，按当前对话中明确的纠正调用 `--suggest`。取决于 Agent 执行，后台不读取聊天记录。未使用配套 Skill 时可以手动记录。新建议默认待确认。
+
+经验库保存在当前用户的 `~/.scientific-project-viewer/learning-v1/rules/`，按解析后的项目路径区分。文件夹移动后本项目记录不会自动迁移。跨项目条目仅向其他项目提供当前内容、分类、适用范围和状态，不带原批注、来源定位和早期版本。修改或停用请回到来源项目。仅在本人设备上使用，跨项目前删去稿件私有信息。普通离线和分享 HTML 不嵌入此库。
+
 ## 安装与调用
 
 需要 Python 3.10 或更高版本，无需安装第三方 Python 包。下载源码或解压 Skill 安装包后，进入包含 `SKILL.md` 的目录即可使用命令行。
