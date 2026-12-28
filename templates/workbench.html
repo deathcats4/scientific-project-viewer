@@ -5559,6 +5559,9 @@
           state.customDiffSeq += 1;
           document.getElementById("tl-compare-status").textContent = "";
         }
+        if (state.view === "overview" && viewName !== "overview" && location.hash === "#overview") {
+          history.replaceState(null, "", location.pathname + location.search);
+        }
         state.view = viewName;
         updateCommentAccess();
         document.querySelectorAll(".nav-tab").forEach(function (t) {
@@ -5569,6 +5572,7 @@
         });
         document.getElementById("btn-toggle-rail").style.display = (viewName === "review" || viewName === "figures") ? "" : "none";
         if (viewName === "figures") renderFiguresView();
+        else if (viewName === "overview" && openOverview) openOverview();
         else if (viewName === "venue" && openVenue) openVenue();
         else if (viewName === "learning" && openLearning) openLearning();
         else if (viewName === "timeline") renderTimelineView();
@@ -7062,7 +7066,7 @@
       }
 
       // Boot
-      var openLearning, openVenue;
+      var openLearning, openVenue, openOverview;
       /*SPV_LEARNING*/
       initTopbar();
       var initMs = currentMs();
@@ -7083,6 +7087,7 @@
       if (LIVE) {
         loadLiveComments().finally(function () {
           restoreDrafts();
+          if (openOverview && location.hash === "#overview" && state.view === "review") switchView("overview");
           if (openVenue && location.hash === "#venue" && state.view === "review") switchView("venue");
           if (openLearning && ["#learning","#venue-compare"].includes(location.hash) && state.view === "review") switchView("learning");
         });

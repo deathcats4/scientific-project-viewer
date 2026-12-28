@@ -15,6 +15,7 @@ metadata:
 
 | 用户目标 | 运行方式 |
 | --- | --- |
+| 查看项目总览、当前任务、作者决定和论断依据 | 使用实时地址加 `#overview`。点击记录核对出处和版本，详见 [项目总览](README.md#项目总览)。缺少项目记录时仍可审阅已有稿件和图件 |
 | 看当前稿、版本差异、图件或目录建议 | 生成离线 HTML：`scan_project.py --root <项目目录> --out <项目外路径>/paper_viewer.html` |
 | 本机 Agent 与浏览器都能访问同一台电脑 | 实时看板：`scan_project.py --root <项目目录> --serve`。把输出的 `LIVE_URL` 提供给用户，并记录 `INBOX_PATH` |
 | 盘点 Word 稿件候选或追踪两次索引变化 | 索引：`scan_project.py --root <项目目录> --index-only --json <项目外路径>/index.json`。对比时加 `--since-index <旧索引>`，将结果写入一个新的 `--json` 路径 |

@@ -221,6 +221,9 @@ class LearningTest(unittest.TestCase):
             self.assertNotIn("output.pdf", str(guide_view))
             url = "/api/venue-page/guide/" + sha + "/"
             access = {"X-SPV-Token": state.csrf_token}
+            (root / "TASK_MANAGER.md").write_text("## 阻塞项\n- private-overview", encoding="utf-8")
+            self.assertEqual(req("GET", "/api/overview")[0], 403)
+            self.assertEqual(json.loads(req("GET", "/api/overview", headers=access)[2])["next"][0]["body"], "private-overview")
             self.assertEqual(req("GET", url + "2")[0], 403)
             self.assertEqual(req("GET", url + "2", headers=access)[2], sample)
             for page in ("9", "../2", "2.jpg"):
@@ -275,6 +278,8 @@ class LearningTest(unittest.TestCase):
             self.assertEqual(status, 200)
             self.assertIn("data-view=\"learning\"", live_html.decode("utf-8"))
             self.assertIn("data-view=\"venue\"", live_html.decode("utf-8"))
+            self.assertIn('data-view="overview"', live_html.decode("utf-8"))
+            self.assertNotIn(b"private-overview", live_html)
             model = sp.analyze_project(root)
             offline_html = sp.render_html_document(model, share_mode=False)
             share_html = sp.render_html_document(model, share_mode=True)
@@ -283,6 +288,8 @@ class LearningTest(unittest.TestCase):
                 self.assertNotIn("data-view=\"learning\"", html_doc)
                 self.assertNotIn("private-rule", html_doc)
                 self.assertNotIn("data-view=\"venue\"", html_doc)
+                self.assertNotIn('data-view="overview"', html_doc)
+                self.assertNotIn("private-overview", html_doc)
             guide.write_bytes(b"source")
             (root / "manuscript_v02.md").write_bytes(draft.read_bytes()+b" Updated.")
             state.get_snapshot(force=True)
