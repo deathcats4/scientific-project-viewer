@@ -85,6 +85,25 @@ class LearningTest(unittest.TestCase):
             vf.END]), encoding="utf8")
         return profile, guide, proof, draft
 
+    def test_guide_before_drafting(self):
+        root = self.a.root
+        guide = root / "sample.pdf"
+        guide.write_bytes(b"source")
+        profile = root / "VENUE-FORMAT.md"
+        profile.write_text("\n".join([
+            vf.START, "- 期刊：Example", "- 版本：2025", "- 范围：Submission",
+            f"- 指南：sample.pdf {vf.digest(guide)}", "### Front matter",
+            "| 项目 | 出处 | 期刊要求 |", "| --- | --- | --- |",
+            "| Title | 2 · A | Sentence case |", "### Tables",
+            "| Caption | 3 | Above |", vf.END]), encoding="utf8")
+        for only in (True, False):
+            v = vf.read_venue(root, guide_only=only)
+            self.assertEqual(v["warnings"], [])
+            self.assertFalse(v["comparison"])
+            self.assertEqual([r["group"] for r in v["rows"]], ["Front matter", "Tables"])
+            self.assertEqual(v["rows"][0]["rule"], "Sentence case")
+        self.assertEqual(sp.analyze_project(root)["active_list"], [])
+
     def test_format_scope_and_stale_records(self):
         root = self.a.root
         self.assertIsNone(vf.read_venue(root))
@@ -155,6 +174,12 @@ class LearningTest(unittest.TestCase):
             self.assertEqual(len(payload["notes"]), 1)
             self.assertEqual(payload["sections"][0]["samples"][0]["name"], "demo.pdf")
             self.assertEqual(payload["venueFormat"]["warnings"], [])
+            guide_view = json.loads(req("GET", "/api/venue")[2])
+            self.assertTrue(guide_view["comparison"])
+            self.assertEqual(set(guide_view["files"]), {"guide"})
+            self.assertEqual(guide_view["rows"][0]["rule"], "private-rule")
+            self.assertNotIn("actual", str(guide_view))
+            self.assertNotIn("output.pdf", str(guide_view))
             url = "/api/venue-page/guide/" + sha + "/"
             access = {"X-SPV-Token": state.csrf_token}
             self.assertEqual(req("GET", url + "2")[0], 403)
@@ -210,6 +235,7 @@ class LearningTest(unittest.TestCase):
             status, _, live_html = req("GET", "/")
             self.assertEqual(status, 200)
             self.assertIn("data-view=\"learning\"", live_html.decode("utf-8"))
+            self.assertIn("data-view=\"venue\"", live_html.decode("utf-8"))
             model = sp.analyze_project(root)
             offline_html = sp.render_html_document(model, share_mode=False)
             share_html = sp.render_html_document(model, share_mode=True)
@@ -217,6 +243,7 @@ class LearningTest(unittest.TestCase):
                 self.assertNotIn(secret_rule, html_doc)
                 self.assertNotIn("data-view=\"learning\"", html_doc)
                 self.assertNotIn("private-rule", html_doc)
+                self.assertNotIn("data-view=\"venue\"", html_doc)
             guide.write_bytes(b"source")
             (root / "manuscript_v02.md").write_bytes(draft.read_bytes()+b" Updated.")
             state.get_snapshot(force=True)

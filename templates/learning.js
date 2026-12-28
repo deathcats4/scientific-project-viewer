@@ -1,6 +1,7 @@
 // Injected only by the localhost server. No personal records in the HTML payload.
 if (LIVE && !DATA.share_mode) openLearning = (function () {
   const nav = document.getElementById("main-nav");
+  nav.insertAdjacentHTML("beforeend", '<button type="button" class="nav-tab" data-view="venue">期刊格式</button>');
   nav.insertAdjacentHTML("beforeend", '<button type="button" class="nav-tab" data-view="learning">写作经验</button>');
   const area = document.createElement("section");
   area.id = "view-learning";
@@ -12,6 +13,11 @@ if (LIVE && !DATA.share_mode) openLearning = (function () {
   const localDate = t => t ? new Date(t).toLocaleDateString("zh-CN") : "";
   const css = document.createElement("style");
   css.textContent = [
+    "#view-venue{overflow:auto;background:var(--bg-app);color:var(--ink)}#view-venue [hidden]{display:none!important}#vg-version{margin:6px 0 0;color:var(--ink-3);font-size:13px}#vg-groups{margin:18px 0}#vg-find{width:175px;font-size:13px}",
+    ".vg-spread{display:grid;grid-template-columns:1.17fr 1fr;gap:30px;align-items:start}.vg-rules{background:white;border:1px solid var(--line);border-radius:6px;overflow:hidden}",
+    ".vg-rules button{display:block;width:100%;border:0;border-bottom:1px solid var(--line);background:white;text-align:left;padding:17px 22px;font:inherit;color:inherit;cursor:pointer}.vg-rules button:last-child{border:0}.vg-rules button:hover{background:var(--bg-subtle)}.vg-rules button[aria-pressed=true]{box-shadow:inset 3px 0 var(--accent);background:var(--accent-soft)}.vg-rules strong{font-size:15px}.vg-text{display:block;margin-top:7px;line-height:1.8;font-size:14px;overflow-wrap:anywhere}",
+    ".vg-pdf{position:sticky;top:12px;text-align:center;font-size:13px}.vg-pdf [data-page]{border:1px solid var(--line);background:white;font:inherit;cursor:pointer;padding:4px 10px;border-radius:4px;color:inherit}.vg-pdf [aria-pressed=true]{background:var(--accent);color:white}.vg-pdf .vf-image button{background:white;border:1px solid var(--line);margin:10px auto 2px;display:block;width:min(100%,48vh);cursor:zoom-in;padding:0;box-shadow:0 4px 12px #1e3a5f0d}",
+    "@media(max-width:800px){.vg-spread{grid-template-columns:1fr;gap:12px}.vg-pdf{position:static}.vg-rules button{padding:12px}.vg-rules{max-height:42vh;overflow:auto}}",
     "#lr-venue{margin-top:18px}.vf-header{border-left:4px solid var(--accent);padding-left:16px}.vf-header h2{font-size:20px;display:inline;margin-right:12px}.vf-header div{display:inline}.vf-header small{display:block;margin-top:3px}",
     ".vf-filters{margin:16px 0;gap:6px}.vf-filters small{margin-left:auto}#lr-venue button{font:inherit;border:1px solid var(--line);border-radius:5px;color:var(--ink);background:white;padding:5px 10px;cursor:pointer;font-size:13px}",
     "#lr-venue button:hover,#lr-venue button[aria-pressed=true]{border-color:var(--accent);background:var(--accent-soft);color:var(--accent)}#lr-venue .vf-filters button[aria-pressed=true]{color:white;background:var(--accent)}",
@@ -66,7 +72,7 @@ if (LIVE && !DATA.share_mode) openLearning = (function () {
     '<p id="lr-error" role="alert"></p><div class="lr-flex"><button class="btn-primary">保存</button><button type="button" class="btn-ghost" id="lr-close">取消</button></div></form>';
   document.body.append(edit);
   const el = name => document.getElementById("lr-"+name);
-  let mode = location.hash==="#venue"?4:0, data = {cards:[], notes:[], sections:[]}, editing;
+  let mode = location.hash==="#venue-compare"?4:0, data = {cards:[], notes:[], sections:[]}, editing;
   const statuses = ["有差异","待核对","已核对","按条件"];
   let filter = "", selected = 0;
   const venue = document.createElement("div");
@@ -84,9 +90,9 @@ if (LIVE && !DATA.share_mode) openLearning = (function () {
     previewUrls.forEach(url=>URL.revokeObjectURL(url));
     previewUrls.clear();
   }
-  async function displayPage(box,role,num){
-    const band=data.venueFormat.rows[selected].bands[role+num];
-    const file=data.venueFormat.files[role];
+  async function displayPage(box,role,num,source=data.venueFormat,index=selected){
+    const band=source.rows[index].bands[role+num];
+    const file=source.files[role];
     const target=box.querySelector(".vf-image");
     const frame=document.createElement("button");
     frame.type="button";
@@ -130,6 +136,98 @@ if (LIVE && !DATA.share_mode) openLearning = (function () {
       frame.textContent=file?.ok?"未缓存此页，请核对原文件或刷新。":"未找到对应版本的文件。";
     }
   }
+  // The journal guide can be read before the project contains any manuscript.
+  const guidePane=document.createElement("section");
+  guidePane.id="view-venue";
+  guidePane.className="view-pane";
+  area.before(guidePane);
+  guidePane.innerHTML='<div class="lr-wrap"><div class="lr-flex lr-between"><h2 id="vg-title">期刊格式</h2>'+
+    '<div class="lr-flex"><input type="search" id="vg-find" placeholder="查找期刊要求" aria-label="查找期刊要求">'+
+    '<button class="btn-ghost" id="vg-compare" hidden>对照稿件 →</button></div></div>'+
+    '<p id="vg-version"></p><div class="lr-bar lr-flex" id="vg-groups"></div><div id="vg-content"></div></div>';
+  const vg = key=>guidePane.querySelector("#vg-"+key);
+  let guide, group="", currentRule=0;
+  function showGuide(){
+    clearPreview();
+    const term=vg("find").value.trim().toLowerCase();
+    const groups=[...new Set(guide.rows.map(r=>r.group))];
+    if(!groups.includes(group)) group=groups[0];
+    vg("groups").innerHTML=groups.map((name,i)=>'<button data-section="'+i+'" aria-pressed="'+(!term&&name===group)+'">'+esc(name)+'</button>').join("");
+    vg("groups").onclick=e=>{
+      if(e.target.dataset.section==null) return;
+      group=groups[Number(e.target.dataset.section)];
+      vg("find").value="";
+      currentRule=-1;
+      showGuide();
+    };
+    const items=guide.rows.map((r,i)=>({r,i})).filter(({r})=>term?
+      [r.group,r.item,r.rule,r.ref].join(" ").toLowerCase().includes(term):r.group===group);
+    if(!items.some(({i})=>i===currentRule)) currentRule=items[0]?.i;
+    if(!items.length){
+      vg("content").innerHTML='<p class="lr-empty">没找到相关要求。清空搜索可查看全部栏目。</p>';
+      return;
+    }
+    const file=guide.files.guide;
+    const withPage=file?.ok && items.some(({r})=>r.guide.length);
+    vg("content").innerHTML='<div class="'+(withPage?"vg-spread":"")+'"><div class="vg-rules">'+items.map(({r,i})=>
+      '<button data-rule="'+i+'" aria-pressed="'+(currentRule===i)+'"><span class="lr-flex lr-between"><strong>'+esc(r.item)+'</strong><small>'+
+      (r.ref==="-"?"":esc("第 "+[...r.guide].sort((a,b)=>a-b).join("、")+" 页"+(r.ref.includes("·")?" · "+r.ref.split("·").slice(1).join("·").trim():"")))+'</small></span>'+
+      '<span class="vg-text">'+esc(r.rule)+'</span></button>').join("")+'</div>'+
+      (withPage?'<aside class="vg-pdf"></aside>':"")+'</div>';
+    showGuidePage();
+  }
+  function showGuidePage(){
+    const panel=guidePane.querySelector(".vg-pdf");
+    if(!panel) return;
+    const pages=guide.rows[currentRule].guide;
+    panel.innerHTML='<div class="lr-flex lr-between"><strong>期刊原页</strong><div class="lr-flex">'+
+      pages.map(n=>'<button data-page="'+n+'">第 '+n+' 页</button>').join("")+'</div></div>'+
+      (pages.length?'<div class="vf-image"></div><small>点图放大</small>':'<small>此条未标页码</small>');
+    if(pages.length) displayPage(panel,"guide",pages[0],guide,currentRule);
+  }
+  vg("content").onclick=e=>{
+    const btn=e.target.closest("button");
+    if(!btn) return;
+    if(btn.dataset.rule!=null){
+      currentRule=Number(btn.dataset.rule);
+      guidePane.querySelectorAll("[data-rule]").forEach(b=>b.setAttribute("aria-pressed",b===btn));
+      clearPreview();
+      showGuidePage();
+      if(window.innerWidth<=800) guidePane.querySelector(".vg-pdf")?.scrollIntoView({block:"nearest"});
+    } else if(btn.dataset.page){
+      displayPage(guidePane.querySelector(".vg-pdf"),"guide",Number(btn.dataset.page),guide,currentRule);
+    }
+  };
+  vg("find").oninput=()=>{if(guide?.rows?.length)showGuide()};
+  vg("compare").onclick=()=>{
+    mode=4;
+    selected=currentRule;
+    filter="";
+    el("search").value="";
+    area.scrollTop=0;
+    switchView("learning");
+  };
+  openVenue=async()=>{
+    history.replaceState(null,"","#venue");
+    try {
+      const res=await fetch("/api/venue",{cache:"no-store"});
+      if(!res.ok) throw Error();
+      guide=await res.json();
+    }catch(_){guide={error:"期刊格式读取失败，请重新打开。"}}
+    if(state.view!=="venue") return;
+    vg("compare").hidden=!guide?.comparison;
+    vg("find").hidden=!guide?.rows?.length;
+    vg("title").textContent=guide?.title||DATA.venue||"期刊格式";
+    if(!guide?.rows?.length){
+      vg("version").textContent="";
+      vg("groups").replaceChildren();
+      vg("content").innerHTML='<p class="lr-empty">'+esc(guide?.error||"还没有期刊格式记录。确定目标期刊后，可让写作助手先整理投稿指南和样式页。")+'</p>';
+      return;
+    }
+    vg("version").textContent=guide.version+"　·　"+guide.scope+
+      (guide.warnings.length?"　指南文件有变化或缺失，请复核来源。":"");
+    showGuide();
+  };
   function renderVenue(match){
     const v=data.venueFormat;
     el("hint").textContent="";
@@ -138,7 +236,7 @@ if (LIVE && !DATA.share_mode) openLearning = (function () {
       return;
     }
     const stale=v.warnings.length>0;
-    const entries=v.rows.map((row,i)=>({row,i})).filter(({row})=>match([row.item,row.rule,row.ref,row.action,row.result,row.status]));
+    const entries=v.rows.map((row,i)=>({row,i})).filter(({row})=>row.status&&match([row.item,row.rule,row.ref,row.action,row.result,row.status]));
     const list=entries.filter(({row})=>!filter||row.status===filter);
     if(!list.some(e=>e.i===selected)) selected=list[0]?.i;
     const tag=row=>'<span class="vf-tag vf-'+statuses.indexOf(row.status)+'">'+esc(row.status)+'</span>';
@@ -201,12 +299,14 @@ if (LIVE && !DATA.share_mode) openLearning = (function () {
   function render() {
     el("capture").checked=!!data.capture;
     el("capture").disabled=false;
-    const tabs = ["我的要求","从批注整理","版面依据","样刊统计","期刊格式"];
-    const sets = [data.cards,state.comments,data.notes,data.sections,data.venueFormat?.rows||[]];
+    const tabs = ["我的要求","从批注整理","版面依据","样刊统计"];
+    if(data.venueFormat?.comparison) tabs.push("稿件对照");
+    else if(mode===4) mode=0;
+    const sets = [data.cards,state.comments,data.notes,data.sections,data.venueFormat?.rows?.filter(r=>r.status)||[]];
     el("tabs").innerHTML = tabs.map((v,i)=>'<button aria-pressed="'+(mode===i)+'" data-lr-tab="'+i+'">'+v+' · '+sets[i].length+'</button>').join("");
     el("kind").hidden = el("status").hidden = mode!==0;
     const match = v=>String(v).toLowerCase().includes(el("search").value.trim().toLowerCase());
-    clearPreview();
+    if(state.view==="learning") clearPreview();
     venue.hidden=mode!==4;
     el("capture").parentElement.hidden=el("add").hidden=el("list").hidden=mode===4;
     el("search").placeholder=mode===4?"查找表注、图号、摘要等":"查找规则或来源";
@@ -281,7 +381,7 @@ if (LIVE && !DATA.share_mode) openLearning = (function () {
     const d = e.target.dataset;
     if (d.lrTab!=null) {
       mode=Number(d.lrTab); filter=""; el("search").value="";
-      history.replaceState(null,"",mode===4?"#venue":"#learning");
+      history.replaceState(null,"",mode===4?"#venue-compare":"#learning");
       render();
     }
     if (d.lrEdit!=null) show(data.cards[Number(d.lrEdit)]);
@@ -309,5 +409,8 @@ if (LIVE && !DATA.share_mode) openLearning = (function () {
     } catch (_) { el("error").textContent="未能连接看板。文字已保留在这里。"; }
     finally { e.submitter.disabled=false; }
   };
-  return load;
+  return ()=>{
+    history.replaceState(null,"",mode===4?"#venue-compare":"#learning");
+    return load();
+  };
 })();

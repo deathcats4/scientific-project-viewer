@@ -33,7 +33,7 @@ def checked_file(root, name, role, expected):
         return False
 
 
-def parse(root, text):
+def parse(root, text, *, guide_only=False):
     if START not in text and END not in text:
         return None
     if text.count(START) != 1 or text.count(END) != 1 or text.index(END) < text.index(START):
@@ -42,12 +42,18 @@ def parse(root, text):
     fields = {}
     rows = []
     docs = {}
+    group = "格式要求"
+    has_comparison = False
     for line in block.splitlines():
         line = line.strip()
-        if line.startswith("- "):
+        if line.startswith("### "):
+            group = line[4:].strip()
+        elif line.startswith("- "):
             key, value = line[2:].split("：", 1)
             if key in ROLES:
                 role = ROLES[key]
+                if guide_only and role != "guide":
+                    continue
                 name, sha = value.strip().rsplit(" ", 1)
                 if role in docs or not re.fullmatch("[a-f0-9]{64}", sha):
                     raise ValueError("digest")
@@ -56,10 +62,18 @@ def parse(root, text):
                 fields[key] = value.strip()
         elif line.startswith("|"):
             cells = [x.strip().replace(r"\|", "|") for x in re.split(r"(?<!\\)\|", line[1:-1])]
-            if cells[0] in ("核对项", "---"):
+            if cells[0] in ("核对项", "项目", "---"):
                 continue
-            item, ref, rule, action, result, status, page = cells
-            if not line.endswith("|") or not all(cells) or status not in STATES:
+            if len(cells) == 7:
+                has_comparison = True
+            if guide_only or len(cells) == 3:
+                item, ref, rule = cells[:3]
+                action, result, status, page = "", "", "", "-"
+            else:
+                item, ref, rule, action, result, status, page = cells
+                if status not in STATES:
+                    raise ValueError("status")
+            if not line.endswith("|") or not all(cells[:3] if guide_only else cells):
                 raise ValueError("row")
             pages = []
             bands = {}
@@ -78,31 +92,33 @@ def parse(root, text):
                     ids.append(int(n))
                 pages.append(ids)
             ref = re.sub(r"@[0-9]+-[0-9]+", "", ref)
-            rows.append(dict(item=item, ref=ref, bands=bands, rule=rule, action=action, result=result,
+            rows.append(dict(group=group, item=item, ref=ref, bands=bands, rule=rule, action=action, result=result,
                              status=status, guide=pages[0], proof=pages[1]))
         elif line:
             raise ValueError("line")
-    if not rows or not all(fields.get(key) for key in ("期刊", "版本", "范围", "核对稿")):
+    if not rows or not all(fields.get(key) for key in ("期刊", "版本", "范围")):
         raise ValueError("missing")
     warnings = [key + "缺失或内容有变化" for key, role in ROLES.items()
-                if (role in docs or role != "word") and not docs.get(role, {}).get("ok")]
+                if (role in docs or (has_comparison and not guide_only and role in ("draft", "proof", "guide")))
+                and not docs.get(role, {}).get("ok")]
     return dict(title=fields["期刊"], version=fields["版本"], scope=fields["范围"],
-                edition=fields["核对稿"], files=docs, rows=rows, warnings=warnings)
+                edition="" if guide_only else fields.get("核对稿", "未注明版本"),
+                comparison=has_comparison, files=docs, rows=rows, warnings=warnings)
 
 
-def read_venue(root):
+def read_venue(root, *, guide_only=False):
     try:
         profile = root / "VENUE-FORMAT.md"
         if not profile.is_file() or profile.resolve().parent != root:
             return None
         if profile.stat().st_size > 4_000_000:
             raise ValueError("size")
-        data = parse(root, profile.read_text(encoding="utf-8-sig"))
+        data = parse(root, profile.read_text(encoding="utf-8-sig"), guide_only=guide_only)
         if not data:
             raise ValueError("missing block")
         return data
     except (ValueError, OSError, RuntimeError):
-        return {"error": "期刊格式记录不完整，请检查 VENUE-FORMAT.md 的标记、七列表格、页码和文件指纹。", "rows": []}
+        return {"error": "期刊格式记录不完整，请检查 VENUE-FORMAT.md 的标记、表格、页码和文件指纹。", "rows": []}
 
 
 def cache_dir(root, sha):
@@ -118,7 +134,7 @@ def preview(root, tail):
     if not match:
         return None
     role, sha, page = match.groups()
-    venue = read_venue(root) or {}
+    venue = read_venue(root, guide_only=role == "guide") or {}
     doc = venue.get("files", {}).get(role, {})
     if (not doc.get("ok") or doc["sha"] != sha
             or not any(int(page) in row[role] for row in venue["rows"])):
@@ -144,9 +160,11 @@ if __name__ == "__main__":
     args = parser.parse_args()
     root = args.root.resolve(strict=True)
     venue = read_venue(root)
-    if not venue or venue.get("error") or venue["warnings"]:
-        parser.error("check format block and file fingerprints first")
+    if not venue or venue.get("error") or not venue["files"].get("guide", {}).get("ok"):
+        parser.error("check guide and file fingerprint first")
     for role in ("guide", "proof"):
+        if not venue["files"].get(role, {}).get("ok"):
+            continue
         doc = venue["files"][role]
         dest = cache_dir(root, doc["sha"])
         dest.mkdir(parents=True, exist_ok=True)

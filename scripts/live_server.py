@@ -667,12 +667,16 @@ def create_live_server(state: LiveWorkbenchState, port: int = 0) -> http.server.
                     self._send_json(404, {"error": "page_unavailable"})
                 return
 
+            if path == "/api/venue":
+                self._send_json(200, read_venue(state.root, guide_only=True))
+                return
+
             if path == "/api/learning":
                 try:
                     data = Library(state.root).read()
                     data["venueFormat"] = read_venue(state.root)
                     venue = data["venueFormat"]
-                    if venue and not venue.get("error") and not venue["warnings"]:
+                    if venue and venue.get("comparison") and not venue["warnings"]:
                         _, snapshot, _ = state.get_snapshot(force=False)
                         active = {os.path.normcase(m["curr_rel"]) for m in snapshot["manuscripts"]}
                         if os.path.normcase(venue["files"]["draft"]["name"]) not in active:

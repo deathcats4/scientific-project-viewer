@@ -5569,6 +5569,7 @@
         });
         document.getElementById("btn-toggle-rail").style.display = (viewName === "review" || viewName === "figures") ? "" : "none";
         if (viewName === "figures") renderFiguresView();
+        else if (viewName === "venue" && openVenue) openVenue();
         else if (viewName === "learning" && openLearning) openLearning();
         else if (viewName === "timeline") renderTimelineView();
         else if (viewName === "files") renderFilesView();
@@ -7061,7 +7062,7 @@
       }
 
       // Boot
-      var openLearning;
+      var openLearning, openVenue;
       /*SPV_LEARNING*/
       initTopbar();
       var initMs = currentMs();
@@ -7082,7 +7083,8 @@
       if (LIVE) {
         loadLiveComments().finally(function () {
           restoreDrafts();
-          if (openLearning && ["#learning","#venue"].includes(location.hash) && state.view === "review") switchView("learning");
+          if (openVenue && location.hash === "#venue" && state.view === "review") switchView("venue");
+          if (openLearning && ["#learning","#venue-compare"].includes(location.hash) && state.view === "review") switchView("learning");
         });
         startLivePolling();
       } else restoreDrafts();
