@@ -26,6 +26,7 @@ import webbrowser
 from pathlib import Path
 from typing import Any, Callable
 from learning import Library
+from venue_format import preview, read_venue
 
 MAX_POST_BYTES = 512 * 1024
 MAX_FINGERPRINT_FILES = 4000
@@ -655,9 +656,27 @@ def create_live_server(state: LiveWorkbenchState, port: int = 0) -> http.server.
                 self._send_json(200, {"rev_token": fp}, etag=etag)
                 return
 
+            if path.startswith("/api/venue-page/"):
+                if self.headers.get("X-SPV-Token") != state.csrf_token:
+                    self._send_json(403, {"error": "invalid_csrf_token"})
+                    return
+                image = preview(state.root, path[len("/api/venue-page/"):])
+                if image:
+                    self._send_bytes(200, image, "image/jpeg")
+                else:
+                    self._send_json(404, {"error": "page_unavailable"})
+                return
+
             if path == "/api/learning":
                 try:
                     data = Library(state.root).read()
+                    data["venueFormat"] = read_venue(state.root)
+                    venue = data["venueFormat"]
+                    if venue and not venue.get("error") and not venue["warnings"]:
+                        _, snapshot, _ = state.get_snapshot(force=False)
+                        active = {os.path.normcase(m["curr_rel"]) for m in snapshot["manuscripts"]}
+                        if os.path.normcase(venue["files"]["draft"]["name"]) not in active:
+                            venue["warnings"].append("当前主稿与核对稿不同")
                 except (ValueError, OSError, KeyError, TypeError):
                     self._send_json(400, {"error": "library_unavailable"})
                     return

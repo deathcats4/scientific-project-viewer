@@ -1,0 +1,161 @@
+"""Read a verified venue checklist. Rendering pages is an optional, explicit CLI step."""
+from __future__ import annotations
+
+import hashlib
+from pathlib import Path
+import re
+
+START = "<!-- VENUE-FORMAT:START -->"
+END = "<!-- VENUE-FORMAT:END -->"
+STATES = ("有差异", "待核对", "已核对", "按条件")
+ROLES = {"指南": "guide", "成品": "proof", "主稿": "draft", "排版稿": "word"}
+
+
+def digest(path):
+    h = hashlib.sha256()
+    with path.open("rb") as f:
+        for part in iter(lambda: f.read(1024 * 1024), b""):
+            h.update(part)
+    return h.hexdigest()
+
+
+def checked_file(root, name, role, expected):
+    try:
+        path = (root / name).resolve(strict=True)
+        extensions = {"draft": (".md", ".tex", ".docx", ".qmd", ".txt"), "word": (".docx",)}
+        if (Path(name).is_absolute() or ":" in name or ".." in Path(name).parts
+                or not path.is_relative_to(root) or not path.is_file()
+                or path.suffix.lower() not in extensions.get(role, (".pdf",))
+                or path.stat().st_size > 256 * 1024 * 1024):
+            return False
+        return digest(path) == expected
+    except (OSError, RuntimeError, ValueError):
+        return False
+
+
+def parse(root, text):
+    if START not in text and END not in text:
+        return None
+    if text.count(START) != 1 or text.count(END) != 1 or text.index(END) < text.index(START):
+        raise ValueError("block")
+    block = text.split(START)[1].split(END)[0]
+    fields = {}
+    rows = []
+    docs = {}
+    for line in block.splitlines():
+        line = line.strip()
+        if line.startswith("- "):
+            key, value = line[2:].split("：", 1)
+            if key in ROLES:
+                role = ROLES[key]
+                name, sha = value.strip().rsplit(" ", 1)
+                if role in docs or not re.fullmatch("[a-f0-9]{64}", sha):
+                    raise ValueError("digest")
+                docs[role] = dict(name=name, sha=sha, ok=checked_file(root, name, role, sha))
+            elif key in ("期刊", "版本", "范围", "核对稿"):
+                fields[key] = value.strip()
+        elif line.startswith("|"):
+            cells = [x.strip().replace(r"\|", "|") for x in re.split(r"(?<!\\)\|", line[1:-1])]
+            if cells[0] in ("核对项", "---"):
+                continue
+            item, ref, rule, action, result, status, page = cells
+            if not line.endswith("|") or not all(cells) or status not in STATES:
+                raise ValueError("row")
+            pages = []
+            bands = {}
+            for field in (ref, page):
+                nums = [] if field == "-" else field.split("·")[0].strip().split(",")
+                ids = []
+                for number in nums:
+                    match = re.fullmatch(r"([1-9][0-9]{0,3})(?:@([0-9]{1,2})-([0-9]{1,3}))?", number)
+                    if not match:
+                        raise ValueError("page")
+                    n, top, bottom = match.groups()
+                    if top is not None:
+                        if not int(top) < int(bottom) <= 100:
+                            raise ValueError("band")
+                        bands[("proof" if pages else "guide") + n] = [int(top), int(bottom)]
+                    ids.append(int(n))
+                pages.append(ids)
+            ref = re.sub(r"@[0-9]+-[0-9]+", "", ref)
+            rows.append(dict(item=item, ref=ref, bands=bands, rule=rule, action=action, result=result,
+                             status=status, guide=pages[0], proof=pages[1]))
+        elif line:
+            raise ValueError("line")
+    if not rows or not all(fields.get(key) for key in ("期刊", "版本", "范围", "核对稿")):
+        raise ValueError("missing")
+    warnings = [key + "缺失或内容有变化" for key, role in ROLES.items()
+                if (role in docs or role != "word") and not docs.get(role, {}).get("ok")]
+    return dict(title=fields["期刊"], version=fields["版本"], scope=fields["范围"],
+                edition=fields["核对稿"], files=docs, rows=rows, warnings=warnings)
+
+
+def read_venue(root):
+    try:
+        profile = root / "VENUE-FORMAT.md"
+        if not profile.is_file() or profile.resolve().parent != root:
+            return None
+        if profile.stat().st_size > 4_000_000:
+            raise ValueError("size")
+        data = parse(root, profile.read_text(encoding="utf-8-sig"))
+        if not data:
+            raise ValueError("missing block")
+        return data
+    except (ValueError, OSError, RuntimeError):
+        return {"error": "期刊格式记录不完整，请检查 VENUE-FORMAT.md 的标记、七列表格、页码和文件指纹。", "rows": []}
+
+
+def cache_dir(root, sha):
+    home = Path.home().resolve()
+    base = home / ".scientific-project-viewer" / "venue-pages" / sha
+    if base.resolve() != base or base.is_relative_to(root):
+        raise ValueError("invalid page cache")
+    return base
+
+
+def preview(root, tail):
+    match = re.fullmatch(r"(guide|proof)/([a-f0-9]{64})/([1-9][0-9]{0,3})", tail)
+    if not match:
+        return None
+    role, sha, page = match.groups()
+    venue = read_venue(root) or {}
+    doc = venue.get("files", {}).get(role, {})
+    if (not doc.get("ok") or doc["sha"] != sha
+            or not any(int(page) in row[role] for row in venue["rows"])):
+        return None
+    try:
+        path = cache_dir(root, sha) / (page + ".jpg")
+        if path.is_file() and not path.is_symlink() and path.stat().st_size <= 8_000_000:
+            data = path.read_bytes()
+            if data.startswith(b"\xff\xd8\xff") and data.endswith(b"\xff\xd9"):
+                return data
+    except (OSError, RuntimeError, ValueError):
+        pass
+    return None
+
+
+if __name__ == "__main__":
+    import argparse
+    import subprocess
+    import tempfile
+
+    parser = argparse.ArgumentParser(description="Cache the selected PDF pages outside a trusted project with pdftoppm")
+    parser.add_argument("--root", type=Path, required=True)
+    args = parser.parse_args()
+    root = args.root.resolve(strict=True)
+    venue = read_venue(root)
+    if not venue or venue.get("error") or venue["warnings"]:
+        parser.error("check format block and file fingerprints first")
+    for role in ("guide", "proof"):
+        doc = venue["files"][role]
+        dest = cache_dir(root, doc["sha"])
+        dest.mkdir(parents=True, exist_ok=True)
+        pages = sorted({n for row in venue["rows"] for n in row[role]})
+        with tempfile.TemporaryDirectory(dir=dest) as td:
+            for page in pages:
+                stem = Path(td) / str(page)
+                subprocess.run(["pdftoppm", "-f", str(page), "-l", str(page), "-singlefile",
+                                "-scale-to", "2100", "-jpeg", "-jpegopt", "quality=90",
+                                str(root / doc["name"]), str(stem)], check=True)
+                stem.with_suffix(".jpg").replace(dest / (str(page) + ".jpg"))
+        print(role, pages)

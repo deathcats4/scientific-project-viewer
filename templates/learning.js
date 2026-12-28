@@ -12,6 +12,17 @@ if (LIVE && !DATA.share_mode) openLearning = (function () {
   const localDate = t => t ? new Date(t).toLocaleDateString("zh-CN") : "";
   const css = document.createElement("style");
   css.textContent = [
+    "#lr-venue{margin-top:18px}.vf-header{border-left:4px solid var(--accent);padding-left:16px}.vf-header h2{font-size:20px;display:inline;margin-right:12px}.vf-header div{display:inline}.vf-header small{display:block;margin-top:3px}",
+    ".vf-filters{margin:16px 0;gap:6px}.vf-filters small{margin-left:auto}#lr-venue button{font:inherit;border:1px solid var(--line);border-radius:5px;color:var(--ink);background:white;padding:5px 10px;cursor:pointer;font-size:13px}",
+    "#lr-venue button:hover,#lr-venue button[aria-pressed=true]{border-color:var(--accent);background:var(--accent-soft);color:var(--accent)}#lr-venue .vf-filters button[aria-pressed=true]{color:white;background:var(--accent)}",
+    ".vf-body{display:grid;grid-template-columns:minmax(265px,30%) minmax(0,1fr);gap:16px;align-items:start}.vf-items{position:sticky;top:10px;max-height:66vh;overflow:auto;scrollbar-width:thin;padding-right:4px}",
+    "#lr-venue .vf-items button{display:flex;align-items:center;gap:10px;text-align:left;width:100%;padding:12px;margin-bottom:5px}.vf-tag{font-size:12px;padding:1px 7px;white-space:nowrap;border-radius:4px}",
+    ".vf-0{background:#fff0e9;color:#993a19}.vf-1,.vf-warning{background:#fff5d9;color:#775005}.vf-2{background:#e7f6ef;color:#166047}.vf-3{background:#edf1f6;color:#48586a}.vf-warning{padding:10px}",
+    ".vf-active h3{font-size:19px}.vf-active b{font-size:13px}.vf-active>div+div{margin-top:15px}.vf-active p{margin:4px 0 0;line-height:1.75;font-size:14px}.vf-result{padding:12px 15px;border-radius:5px}.vf-pages{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(240px,100%),1fr));gap:12px}",
+    ".vf-pages .lr-flex{gap:5px;font-size:13px;font-weight:600}#lr-venue [data-page]{font-size:12px;padding:3px 6px}#lr-venue .vf-image button{padding:4px;width:100%;margin-top:8px;cursor:zoom-in;min-height:80px}#lr-venue .vf-image button:disabled{cursor:default}.vf-image img{width:100%;display:block}",
+    "#vf-zoom{max-width:96vw;width:1120px;padding:12px;border:none;border-radius:6px}#vf-zoom::backdrop{background:#15233599}#vf-zoom>div+div{overflow:auto;max-height:80vh;margin-top:6px}#vf-zoom img{width:100%;display:block;cursor:zoom-in}#vf-zoom img.actual{width:auto;max-width:none;cursor:zoom-out}",
+    "@media(max-width:800px){.vf-body{grid-template-columns:minmax(0,1fr)}.vf-items{max-height:165px;position:relative;top:auto}.vf-filters small{margin:0}.vf-pages{grid-template-columns:1fr}}",
+    "#view-learning [hidden]{display:none!important}",
     "#view-learning{overflow:auto;background:var(--bg-app);color:var(--ink)}",
     ".lr-wrap{width:min(1120px,94%);margin:0 auto;padding:28px 0 60px;height:max-content}",
     ".lr-wrap h2{font-size:23px;letter-spacing:.03em;margin:0}.lr-wrap h3{margin:0;font-size:15px}",
@@ -37,7 +48,7 @@ if (LIVE && !DATA.share_mode) openLearning = (function () {
   ].join("\n");
   document.head.append(css);
   area.innerHTML = '<div class="lr-wrap"><div class="lr-flex lr-between"><div><h2>写作经验</h2>'+
-    '<p class="lr-sub">从作者反馈中整理要求，查看样刊和模板依据。只有确认采用的条目会交给写作助手。</p></div>'+
+    '<p class="lr-sub">个人偏好按确认范围沿用。期刊格式按本项目的文件和稿件版本核对。</p></div>'+
     '<div class="lr-flex"><button class="btn-ghost" id="lr-reload">刷新</button><button class="btn-primary" id="lr-add">＋ 整理聊天要求</button></div></div>'+
     '<label class="lr-flex lr-sub"><input type="checkbox" id="lr-capture" disabled>允许配套写作 Skill 将本项目聊天中的明确纠正整理为待确认建议，不读取聊天历史</label>'+
     '<div class="lr-bar lr-flex" id="lr-tabs"></div><div class="lr-flex"><input id="lr-search" type="search" placeholder="查找规则或来源" aria-label="查找规则或来源">'+
@@ -55,7 +66,124 @@ if (LIVE && !DATA.share_mode) openLearning = (function () {
     '<p id="lr-error" role="alert"></p><div class="lr-flex"><button class="btn-primary">保存</button><button type="button" class="btn-ghost" id="lr-close">取消</button></div></form>';
   document.body.append(edit);
   const el = name => document.getElementById("lr-"+name);
-  let mode = 0, data = {cards:[], notes:[], sections:[]}, editing;
+  let mode = location.hash==="#venue"?4:0, data = {cards:[], notes:[], sections:[]}, editing;
+  const statuses = ["有差异","待核对","已核对","按条件"];
+  let filter = "", selected = 0;
+  const venue = document.createElement("div");
+  venue.id="lr-venue";
+  el("list").after(venue);
+  const zoom=document.createElement("dialog");
+  zoom.id="vf-zoom";
+  zoom.innerHTML='<div class="lr-flex lr-between"><strong></strong><button class="btn-ghost">关闭</button></div><div><img alt="放大原页"></div>';
+  document.body.append(zoom);
+  zoom.querySelector("button").onclick=()=>zoom.close();
+  zoom.querySelector("img").onclick=e=>e.target.classList.toggle("actual");
+  const previewUrls=new Set();
+  function clearPreview(){
+    zoom.close();
+    previewUrls.forEach(url=>URL.revokeObjectURL(url));
+    previewUrls.clear();
+  }
+  async function displayPage(box,role,num){
+    const band=data.venueFormat.rows[selected].bands[role+num];
+    const file=data.venueFormat.files[role];
+    const target=box.querySelector(".vf-image");
+    const frame=document.createElement("button");
+    frame.type="button";
+    frame.textContent="原页加载中…";
+    frame.disabled=true;
+    target.replaceChildren(frame);
+    box.querySelectorAll("[data-page]").forEach(btn=>btn.setAttribute("aria-pressed", Number(btn.dataset.page)===num));
+    try {
+      if(!file?.ok) throw Error();
+      const result=await fetch("/api/venue-page/"+role+"/"+file.sha+"/"+num,{headers:{"X-SPV-Token":LIVE.csrf_token}});
+      if(!result.ok) throw Error();
+      const blob=await result.blob();
+      if(!frame.isConnected) return;
+      const url=URL.createObjectURL(blob);
+      previewUrls.add(url);
+      const img=new Image();
+      img.alt=(role==="guide"?"期刊文件":"核对稿")+" · 第 "+num+" 页";
+      img.onerror=()=>{frame.textContent="无法显示原页";frame.disabled=true};
+      if(band){
+        frame.style.position="relative";
+        const mark=document.createElement("span");
+        mark.style.cssText="position:absolute;inset:0;pointer-events:none;border-block:2px solid #bc6700;background:#ffbf132b";
+        mark.style.top=band[0]+"%";
+        mark.style.bottom=(100-band[1])+"%";
+        frame.style.padding="0";
+        frame.replaceChildren(img,mark);
+      }else frame.replaceChildren(img);
+      img.src=url;
+      frame.title="点击放大 "+img.alt;
+      frame.disabled=false;
+      frame.onclick=()=>{
+        zoom.querySelector("strong").textContent=img.alt+"　·　点图切换原尺寸";
+        const full=zoom.querySelector("img");
+        full.classList.remove("actual");
+        full.onload=()=>full.parentElement.scrollTo(0,band?Math.max(0,full.height*(band[0]+band[1])/200-full.parentElement.clientHeight/2):0);
+        full.src=url;
+        zoom.showModal();
+        full.parentElement.scrollTo(0,0);
+      };
+    } catch(_){
+      frame.textContent=file?.ok?"未缓存此页，请核对原文件或刷新。":"未找到对应版本的文件。";
+    }
+  }
+  function renderVenue(match){
+    const v=data.venueFormat;
+    el("hint").textContent="";
+    if(!v || v.error){
+      venue.innerHTML='<p class="lr-empty">'+esc(v?.error||"尚未建立期刊格式对照。可请写作助手根据期刊文件和当前导出稿整理 VENUE-FORMAT.md。")+'</p>';
+      return;
+    }
+    const stale=v.warnings.length>0;
+    const entries=v.rows.map((row,i)=>({row,i})).filter(({row})=>match([row.item,row.rule,row.ref,row.action,row.result,row.status]));
+    const list=entries.filter(({row})=>!filter||row.status===filter);
+    if(!list.some(e=>e.i===selected)) selected=list[0]?.i;
+    const tag=row=>'<span class="vf-tag vf-'+statuses.indexOf(row.status)+'">'+esc(row.status)+'</span>';
+    const r=v.rows[selected];
+    const source=role=>{
+      const pages=r[role];
+      if(!pages.length) return "";
+      return '<section data-role="'+role+'"><div class="lr-flex">'+(role==="guide"?"期刊原页":"成品原页")+
+        pages.map(n=>'<button data-page="'+n+'">第 '+n+' 页</button>').join("")+'</div><div class="vf-image"></div></section>';
+    };
+    venue.innerHTML='<div class="vf-header"><h2>'+esc(v.title)+'</h2><div>'+esc(v.version)+'</div><small>'+esc(v.scope)+'</small></div>'+
+      (stale?'<p class="vf-warning" role="alert">'+esc(v.warnings.join("，"))+'。以下仅为旧版记录，请重新核对。</p>':"")+
+      '<div class="lr-flex vf-filters">'+[""].concat(statuses).map(s=>'<button data-filter="'+s+'" aria-pressed="'+(s===filter)+'">'+
+        (s||"全部")+' '+entries.filter(({row})=>!s||s===row.status).length+'</button>').join("")+
+        '<small>'+(stale?"历史对照":"核对稿")+'　'+esc(v.edition)+'</small></div>'+
+      (r?'<div class="vf-body"><div class="vf-items">'+list.map(({row,i})=>'<button data-index="'+i+'" aria-pressed="'+(i===selected)+'">'+
+        tag(row)+esc(row.item)+'</button>').join("")+'</div><article class="lr-card vf-active">'+
+        '<div class="lr-flex lr-between"><h3>'+esc(r.item)+'</h3>'+tag(r)+'</div>'+
+        '<div class="vf-rule"><b>期刊文件</b>　<small>'+esc(r.ref==="-"?"出处待核":"第 "+r.ref.replace(" · "," 页 · "))+'</small><p>'+esc(r.rule)+'</p></div>'+
+        '<div class="vf-action"><b>写作与排版时</b><p>'+esc(r.action)+'</p></div>'+
+        '<div class="vf-result vf-'+statuses.indexOf(r.status)+'"><b>'+(stale?"旧稿记录":"成品核对")+'</b><p>'+esc(r.result)+'</p></div>'+
+        '<div class="vf-pages">'+source("guide")+source("proof")+'</div><small>点图放大查看原页。浅橙色区域标出本次核对的位置。</small>'+
+        '<details><summary>查看文件与版本依据</summary><p>页面展示上次核对记录。刷新时校验文件内容和当前主稿，不会重新判断全文格式。</p>'+
+        Object.values(v.files).map(f=>'<p>'+esc(f.name)+'<br><small>'+(f.ok?"指纹一致":"待复核")+' · SHA-256 '+esc(f.sha)+'</small></p>').join("")+'</details></article></div>':
+        '<p class="lr-empty">没有符合筛选的核对项。</p>');
+    venue.querySelectorAll("[data-role]").forEach(box=>displayPage(box,box.dataset.role,r[box.dataset.role][0]));
+    const chosen=venue.querySelector("[data-index][aria-pressed=true]");
+    if(chosen){
+      const parent=chosen.parentElement;
+      parent.scrollTop=chosen.offsetTop-parent.clientHeight/2;
+    }
+  }
+  venue.onclick=e=>{
+    const btn=e.target.closest("button");
+    if(!btn) return;
+    if(btn.dataset.page){
+      const box=btn.closest("[data-role]");
+      displayPage(box,box.dataset.role,Number(btn.dataset.page));
+    }else if(btn.dataset.filter!=null || btn.dataset.index!=null){
+      if(btn.dataset.filter!=null) filter=btn.dataset.filter;
+      else selected=Number(btn.dataset.index);
+      render();
+      venue.querySelector(btn.dataset.filter!=null?'[data-filter][aria-pressed=true]':'[data-index][aria-pressed=true]')?.focus({preventScroll:true});
+    }
+  };
   function classify(text) {
     const hits = [/字号|行距|页码|缩进|排版|字体/,/文风|AI味|简洁|冗余/,/术语|措辞|翻译|用词/,/因果|转折|逻辑|证据|推断/,/图|坐标|刻度|图例/,/表头|表注|表格|三线表/,/引文|引用|文献/];
     return kinds[hits.findIndex(re=>re.test(text))] || "其他";
@@ -73,11 +201,16 @@ if (LIVE && !DATA.share_mode) openLearning = (function () {
   function render() {
     el("capture").checked=!!data.capture;
     el("capture").disabled=false;
-    const tabs = ["我的要求","从批注整理","版面依据","样刊统计"];
-    const sets = [data.cards,state.comments,data.notes,data.sections];
+    const tabs = ["我的要求","从批注整理","版面依据","样刊统计","期刊格式"];
+    const sets = [data.cards,state.comments,data.notes,data.sections,data.venueFormat?.rows||[]];
     el("tabs").innerHTML = tabs.map((v,i)=>'<button aria-pressed="'+(mode===i)+'" data-lr-tab="'+i+'">'+v+' · '+sets[i].length+'</button>').join("");
     el("kind").hidden = el("status").hidden = mode!==0;
     const match = v=>String(v).toLowerCase().includes(el("search").value.trim().toLowerCase());
+    clearPreview();
+    venue.hidden=mode!==4;
+    el("capture").parentElement.hidden=el("add").hidden=el("list").hidden=mode===4;
+    el("search").placeholder=mode===4?"查找表注、图号、摘要等":"查找规则或来源";
+    if(mode===4) return renderVenue(match);
     let html = [], hint = "";
     if (mode===0) {
       hint = data.cards.filter(c=>c.status==="candidate").length+" 条待确认";
@@ -146,7 +279,11 @@ if (LIVE && !DATA.share_mode) openLearning = (function () {
   el("search").oninput = el("kind").onchange = el("status").onchange = render;
   area.addEventListener("click", e=>{
     const d = e.target.dataset;
-    if (d.lrTab!=null) { mode=Number(d.lrTab); el("search").value=""; render(); }
+    if (d.lrTab!=null) {
+      mode=Number(d.lrTab); filter=""; el("search").value="";
+      history.replaceState(null,"",mode===4?"#venue":"#learning");
+      render();
+    }
     if (d.lrEdit!=null) show(data.cards[Number(d.lrEdit)]);
     if (d.lrComment!=null) {
       const c = state.comments[Number(d.lrComment)];

@@ -9,6 +9,7 @@ from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from learning import Library
+import venue_format as vf
 import live_server as ls
 import scan_project as sp
 
@@ -66,9 +67,48 @@ class LearningTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.a.save(dict(self.row, id="../outside"))
 
+    def make_profile(self):
+        root = self.a.root
+        guide = root / "sample.pdf"
+        proof = root / "output.pdf"
+        draft = root / "manuscript_v01.md"
+        guide.write_bytes(b"source")
+        proof.write_bytes(b"output")
+        if not draft.exists():
+            draft.write_bytes(b"draft")
+        profile = root / "VENUE-FORMAT.md"
+        profile.write_text("\n".join([
+            vf.START, "- 期刊：Example", "- 版本：2025", "- 范围：Revision", "- 核对稿：R1",
+            f"- 指南：sample.pdf {vf.digest(guide)}", f"- 成品：output.pdf {vf.digest(proof)}",
+            f"- 主稿：manuscript_v01.md {vf.digest(draft)}",
+            "| Title | 2@10-33,1 · A | private-rule | decision | actual | 已核对 | 5 |",
+            vf.END]), encoding="utf8")
+        return profile, guide, proof, draft
+
+    def test_format_scope_and_stale_records(self):
+        root = self.a.root
+        self.assertIsNone(vf.read_venue(root))
+        profile, guide, proof, draft = self.make_profile()
+        result = vf.read_venue(root)
+        self.assertEqual(result["warnings"], [])
+        self.assertEqual(result["rows"][0]["bands"], {"guide2": [10, 33]})
+        self.assertEqual(result["rows"][0]["guide"], [2, 1])
+        self.assertIsNone(vf.read_venue(self.b.root))
+        original = profile.read_text(encoding="utf8")
+        for bad in ("2@85-12", "../1", "0", "3@20-105"):
+            profile.write_text(original.replace("2@10-33", bad), encoding="utf8")
+            self.assertIn("error", vf.read_venue(root))
+        (root.parent / "sample.pdf").write_bytes(guide.read_bytes())
+        profile.write_text(original.replace("sample.pdf", "../sample.pdf"), encoding="utf8")
+        self.assertFalse(vf.read_venue(root)["files"]["guide"]["ok"])
+        profile.write_text(original, encoding="utf8")
+        proof.write_bytes(b"re-export")
+        draft.unlink()
+        self.assertEqual(len(vf.read_venue(root)["warnings"]), 2)
+
     def test_live_api_auth_keepalive_and_html_isolation(self):
         root = self.a.root
-        (root / "manuscript_v01.md").write_text("# Draft\n\n## Discussion\n\n" + "Sample text. " * 30, encoding="utf-8")
+        (root / "manuscript_v01.md").write_text("# Draft\n\n## Discussion\n\n" + "Sample text. " * 160, encoding="utf-8")
         (root / "LAYOUT-PROFILE.md").write_text(
             "<!-- LAYOUT-NOTES:START -->\n| 轴线 | 示例第 1 页 | 显示主刻度 | 定量图 | 检查刻度方向 |\n<!-- LAYOUT-NOTES:END -->",
             encoding="utf-8",
@@ -78,6 +118,13 @@ class LearningTest(unittest.TestCase):
             json.dumps({"sections": {"Abstract": {"extractor": "section-scope-2", "sources": [{"path": "demo.pdf", "en_words": 200, "sentences": 8, "share_percent": 100, "zh_chars": 0}]}}}),
             encoding="utf-8",
         )
+        _, guide, proof, draft = self.make_profile()
+        sha = vf.digest(guide)
+        cache = vf.cache_dir(root, sha)
+        cache.mkdir(parents=True)
+        sample = b"\xff\xd8\xffTEST\xff\xd9"
+        for n in (2, 9):
+            (cache / f"{n}.jpg").write_bytes(sample)
         inbox = Path.home() / "inbox.json"
         inbox.write_text(json.dumps({"revision": 1, "comments": [{"comment_id": "c-1", "target_type": "document", "body": "图例不要边框"}]}), encoding="utf-8")
         tpl = Path(__file__).resolve().parents[2] / "templates" / "workbench.html"
@@ -107,6 +154,16 @@ class LearningTest(unittest.TestCase):
             self.assertFalse(payload["capture"])
             self.assertEqual(len(payload["notes"]), 1)
             self.assertEqual(payload["sections"][0]["samples"][0]["name"], "demo.pdf")
+            self.assertEqual(payload["venueFormat"]["warnings"], [])
+            url = "/api/venue-page/guide/" + sha + "/"
+            access = {"X-SPV-Token": state.csrf_token}
+            self.assertEqual(req("GET", url + "2")[0], 403)
+            self.assertEqual(req("GET", url + "2", headers=access)[2], sample)
+            for page in ("9", "../2", "2.jpg"):
+                self.assertEqual(req("GET", url + page, headers=access)[0], 404)
+            guide.write_bytes(b"other")
+            self.assertEqual(req("GET", url + "2", headers=access)[0], 404)
+            self.assertTrue(json.loads(req("GET", "/api/learning")[2])["venueFormat"]["warnings"])
 
             # Early 403 rejection must close the connection so follow-up POSTs never see leftover body bytes
             status1, hdrs1, _ = req("POST", "/api/learning", {"capture": True}, {"Origin": origin})
@@ -159,6 +216,11 @@ class LearningTest(unittest.TestCase):
             for html_doc in (offline_html, share_html):
                 self.assertNotIn(secret_rule, html_doc)
                 self.assertNotIn("data-view=\"learning\"", html_doc)
+                self.assertNotIn("private-rule", html_doc)
+            guide.write_bytes(b"source")
+            (root / "manuscript_v02.md").write_bytes(draft.read_bytes()+b" Updated.")
+            state.get_snapshot(force=True)
+            self.assertIn("当前主稿与核对稿不同", json.loads(req("GET", "/api/learning")[2])["venueFormat"]["warnings"])
 
             # Profile files are not misclassified as manuscripts and inbox stays untouched
             ms_names = {m.get("rel_path", "") for m in model.get("manuscripts", [])}

@@ -27,6 +27,7 @@ ALLOWLIST_FILES = (
     "scripts/mathtype_ole.py",
     "scripts/live_server.py",
     "scripts/learning.py",
+    "scripts/venue_format.py",
     "scripts/history_extractor.py",
     "scripts/rich_render.py",
     "scripts/build_skill_zip.py",

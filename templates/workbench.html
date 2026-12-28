@@ -7082,7 +7082,7 @@
       if (LIVE) {
         loadLiveComments().finally(function () {
           restoreDrafts();
-          if (openLearning && location.hash === "#learning" && state.view === "review") switchView("learning");
+          if (openLearning && ["#learning","#venue"].includes(location.hash) && state.view === "review") switchView("learning");
         });
         startLivePolling();
       } else restoreDrafts();

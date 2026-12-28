@@ -82,6 +82,7 @@ NOISE_FILENAMES = {
     "manuscript-context.md",
     "manuscript-session-handoff.md",
     "venue-profile.md",
+    "venue-format.md",
     "layout-profile.md",
     "author-voice.md",
     "style-profile.md",
