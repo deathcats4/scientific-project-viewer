@@ -13,6 +13,7 @@ if (LIVE && !DATA.share_mode) openLearning = (function () {
   const localDate = t => t ? new Date(t).toLocaleDateString("zh-CN") : "";
   const css = document.createElement("style");
   css.textContent = [
+    ".vg-note{padding:17px 22px;border-bottom:1px solid var(--line);overflow-wrap:anywhere}.vg-note:last-child{border:0}.vg-source{color:var(--accent);text-decoration:underline;text-underline-offset:3px;overflow-wrap:anywhere}.vg-rules small{overflow-wrap:anywhere;min-width:0}.vg-rules .vg-note small{line-height:1.8}@media(max-width:800px){.vg-note{padding:12px}.vg-notes .vg-rules{max-height:none}}",
     "#view-venue{overflow:auto;background:var(--bg-app);color:var(--ink)}#view-venue [hidden]{display:none!important}#vg-version{margin:6px 0 0;color:var(--ink-3);font-size:13px}#vg-groups{margin:18px 0}#vg-find{width:175px;font-size:13px}",
     ".vg-spread{display:grid;grid-template-columns:1.17fr 1fr;gap:30px;align-items:start}.vg-rules{background:white;border:1px solid var(--line);border-radius:6px;overflow:hidden}",
     ".vg-rules button{display:block;width:100%;border:0;border-bottom:1px solid var(--line);background:white;text-align:left;padding:17px 22px;font:inherit;color:inherit;cursor:pointer}.vg-rules button:last-child{border:0}.vg-rules button:hover{background:var(--bg-subtle)}.vg-rules button[aria-pressed=true]{box-shadow:inset 3px 0 var(--accent);background:var(--accent-soft)}.vg-rules strong{font-size:15px}.vg-text{display:block;margin-top:7px;line-height:1.8;font-size:14px;overflow-wrap:anywhere}",
@@ -147,6 +148,21 @@ if (LIVE && !DATA.share_mode) openLearning = (function () {
     '<p id="vg-version"></p><div class="lr-bar lr-flex" id="vg-groups"></div><div id="vg-content"></div></div>';
   const vg = key=>guidePane.querySelector("#vg-"+key);
   let guide, group="", currentRule=0;
+  function sourceLabel(r){
+    if(r.url){
+      const link=document.createElement("a");
+      link.className="vg-source";
+      link.href=r.url;
+      link.target="_blank";
+      link.rel="noopener noreferrer";
+      link.textContent=r.ref+" ↗";
+      return link.outerHTML;
+    }
+    if(!r.guide.length) return esc(r.ref);
+    const pages=[...r.guide].sort((a,b)=>a-b).join("、");
+    const detail=r.ref.includes("·")?" · "+r.ref.split("·").slice(1).join("·").trim():"";
+    return esc("第 "+pages+" 页"+detail);
+  }
   function showGuide(){
     clearPreview();
     const term=vg("find").value.trim().toLowerCase();
@@ -169,10 +185,13 @@ if (LIVE && !DATA.share_mode) openLearning = (function () {
     }
     const file=guide.files.guide;
     const withPage=file?.ok && items.some(({r})=>r.guide.length);
-    vg("content").innerHTML='<div class="'+(withPage?"vg-spread":"")+'"><div class="vg-rules">'+items.map(({r,i})=>
-      '<button data-rule="'+i+'" aria-pressed="'+(currentRule===i)+'"><span class="lr-flex lr-between"><strong>'+esc(r.item)+'</strong><small>'+
-      (r.ref==="-"?"":esc("第 "+[...r.guide].sort((a,b)=>a-b).join("、")+" 页"+(r.ref.includes("·")?" · "+r.ref.split("·").slice(1).join("·").trim():"")))+'</small></span>'+
-      '<span class="vg-text">'+esc(r.rule)+'</span></button>').join("")+'</div>'+
+    if(withPage&&!guide.rows[currentRule].guide.length) currentRule=items.find(({r})=>r.guide.length).i;
+    vg("content").innerHTML='<div class="'+(withPage?"vg-spread":"vg-notes")+'"><div class="vg-rules">'+items.map(({r,i})=>{
+      const body='<span class="lr-flex lr-between"><strong>'+esc(r.item)+'</strong><small>'+sourceLabel(r)+'</small></span>'+
+        '<span class="vg-text">'+esc(r.rule)+'</span>';
+      return withPage&&r.guide.length?'<button data-rule="'+i+'" aria-pressed="'+(currentRule===i)+'">'+body+'</button>':
+        '<div class="vg-note">'+body+'</div>';
+    }).join("")+'</div>'+
       (withPage?'<aside class="vg-pdf"></aside>':"")+'</div>';
     showGuidePage();
   }
@@ -221,7 +240,7 @@ if (LIVE && !DATA.share_mode) openLearning = (function () {
     if(!guide?.rows?.length){
       vg("version").textContent="";
       vg("groups").replaceChildren();
-      vg("content").innerHTML='<p class="lr-empty">'+esc(guide?.error||"还没有期刊格式记录。确定目标期刊后，可让写作助手先整理投稿指南和样式页。")+'</p>';
+      vg("content").innerHTML='<p class="lr-empty">'+esc(guide?.error||"还没有期刊格式记录。可让写作助手查阅期刊官网的投稿须知，或整理已有的指南、模板和样刊。")+'</p>';
       return;
     }
     vg("version").textContent=guide.version+"　·　"+guide.scope+
@@ -255,10 +274,10 @@ if (LIVE && !DATA.share_mode) openLearning = (function () {
       (r?'<div class="vf-body"><div class="vf-items">'+list.map(({row,i})=>'<button data-index="'+i+'" aria-pressed="'+(i===selected)+'">'+
         tag(row)+esc(row.item)+'</button>').join("")+'</div><article class="lr-card vf-active">'+
         '<div class="lr-flex lr-between"><h3>'+esc(r.item)+'</h3>'+tag(r)+'</div>'+
-        '<div class="vf-rule"><b>期刊文件</b>　<small>'+esc(r.ref==="-"?"出处待核":"第 "+r.ref.replace(" · "," 页 · "))+'</small><p>'+esc(r.rule)+'</p></div>'+
+        '<div class="vf-rule"><b>格式依据</b>　<small>'+sourceLabel(r)+'</small><p>'+esc(r.rule)+'</p></div>'+
         '<div class="vf-action"><b>写作与排版时</b><p>'+esc(r.action)+'</p></div>'+
         '<div class="vf-result vf-'+statuses.indexOf(r.status)+'"><b>'+(stale?"旧稿记录":"成品核对")+'</b><p>'+esc(r.result)+'</p></div>'+
-        '<div class="vf-pages">'+source("guide")+source("proof")+'</div><small>点图放大查看原页。浅橙色区域标出本次核对的位置。</small>'+
+        (r.guide.length||r.proof.length?'<div class="vf-pages">'+source("guide")+source("proof")+'</div><small>点图放大查看原页。</small>':"")+
         '<details><summary>查看文件与版本依据</summary><p>页面展示上次核对记录。刷新时校验文件内容和当前主稿，不会重新判断全文格式。</p>'+
         Object.values(v.files).map(f=>'<p>'+esc(f.name)+'<br><small>'+(f.ok?"指纹一致":"待复核")+' · SHA-256 '+esc(f.sha)+'</small></p>').join("")+'</details></article></div>':
         '<p class="lr-empty">没有符合筛选的核对项。</p>');

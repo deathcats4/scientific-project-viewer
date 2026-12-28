@@ -104,6 +104,45 @@ class LearningTest(unittest.TestCase):
             self.assertEqual(v["rows"][0]["rule"], "Sentence case")
         self.assertEqual(sp.analyze_project(root)["active_list"], [])
 
+    def test_web_and_text_sources_need_no_pdf(self):
+        self.assertEqual(vf.reference("2025 年官网公告 · 第 3 条")[2], "-")
+        self.assertEqual(vf.reference("2025-01-01 · 文字说明")[2], "-")
+        root = self.a.root
+        profile = root / "VENUE-FORMAT.md"
+        profile.write_text("\n".join([
+            vf.START, "- 期刊：Example", "- 版本：2025", "- 范围：Submission",
+            "| Word limit | https://example.org/a?x=1&y=2#abs · Abstract · 2025-01-01 | 100 words |",
+            "| Title | 样刊 · 图3 | 只作参考 |", "| Other | - | 待核 |",
+            "| Note | javascript:alert(1) | Text preserved |",
+            "| More | https://user:pass@example.org | Check |", vf.END]), encoding="utf8")
+        for only in (True, False):
+            v = vf.read_venue(root, guide_only=only)
+            self.assertEqual(v["warnings"], [])
+            self.assertEqual(v["files"], {})
+            web, sample, other, bad, auth = v["rows"]
+            self.assertEqual(web["guide"], [])
+            self.assertEqual(web["url"], "https://example.org/a?x=1&y=2#abs")
+            self.assertIn("2025-01-01", web["ref"])
+            self.assertEqual(sample["ref"], "样刊 · 图3")
+            self.assertEqual(other["ref"], "出处待核")
+            self.assertFalse(bad["url"] or auth["url"])
+            self.assertEqual(bad["rule"], "Text preserved")
+
+    def test_web_comparison_and_mixed_sources(self):
+        root = self.a.root
+        profile, guide, proof, draft = self.make_profile()
+        original = profile.read_text(encoding="utf8")
+        url = "https://example.org/instructions"
+        mixed = original.replace(vf.END, f"| Other | {url} | Web rule |\n"+vf.END)
+        profile.write_text(mixed, encoding="utf8")
+        self.assertEqual(vf.read_venue(root)["rows"][1]["url"], url)
+        profile.write_text(original.replace("2@10-33,1 · A", url).replace(
+            f"- 指南：sample.pdf {vf.digest(guide)}", ""), encoding="utf8")
+        v = vf.read_venue(root)
+        self.assertEqual(v["warnings"], [])
+        self.assertEqual(v["rows"][0]["proof"], [5])
+        self.assertTrue(v["comparison"])
+
     def test_format_scope_and_stale_records(self):
         root = self.a.root
         self.assertIsNone(vf.read_venue(root))

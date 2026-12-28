@@ -4,6 +4,7 @@ from __future__ import annotations
 import hashlib
 from pathlib import Path
 import re
+from urllib.parse import urlsplit
 
 START = "<!-- VENUE-FORMAT:START -->"
 END = "<!-- VENUE-FORMAT:END -->"
@@ -31,6 +32,29 @@ def checked_file(root, name, role, expected):
         return digest(path) == expected
     except (OSError, RuntimeError, ValueError):
         return False
+
+
+def reference(ref):
+    """Return display label, optional external link and optional PDF locator."""
+    first, _, detail = ref.partition("·")
+    first = first.strip()
+    if re.fullmatch(r"[0-9][0-9,@\- ]*", first) and not re.fullmatch(r"\d{4}-\d\d-\d\d", first):
+        return re.sub(r"@[0-9]+-[0-9]+", "", ref), "", ref
+    if ref == "-":
+        return "出处待核", "", "-"
+    if re.match(r"^[a-zA-Z][a-zA-Z0-9+.-]*:(?!\s)", first):
+        try:
+            url = urlsplit(first)
+            if (url.scheme in ("https", "http") and url.hostname and url.username is None
+                    and url.port != 0 and not re.search(r'[\s\\<>"\x00-\x1f]', first)):
+                label = " · ".join(filter(None, (url.hostname, detail.strip())))
+                return label, first, "-"
+        except ValueError:
+            pass
+        return "网页链接待核", "", "-"
+    if first.startswith((".", "/", "\\")):
+        raise ValueError("invalid locator")
+    return ref, "", "-"
 
 
 def parse(root, text, *, guide_only=False):
@@ -77,8 +101,9 @@ def parse(root, text, *, guide_only=False):
                 raise ValueError("row")
             pages = []
             bands = {}
-            for field in (ref, page):
-                nums = [] if field == "-" else field.split("·")[0].strip().split(",")
+            ref, url, locator = reference(ref)
+            for field in (locator, page):
+                nums = [] if field == "-" else [n.strip() for n in field.split("·")[0].split(",")]
                 ids = []
                 for number in nums:
                     match = re.fullmatch(r"([1-9][0-9]{0,3})(?:@([0-9]{1,2})-([0-9]{1,3}))?", number)
@@ -91,15 +116,17 @@ def parse(root, text, *, guide_only=False):
                         bands[("proof" if pages else "guide") + n] = [int(top), int(bottom)]
                     ids.append(int(n))
                 pages.append(ids)
-            ref = re.sub(r"@[0-9]+-[0-9]+", "", ref)
-            rows.append(dict(group=group, item=item, ref=ref, bands=bands, rule=rule, action=action, result=result,
+            rows.append(dict(group=group, item=item, ref=ref, url=url, bands=bands, rule=rule, action=action, result=result,
                              status=status, guide=pages[0], proof=pages[1]))
         elif line:
             raise ValueError("line")
     if not rows or not all(fields.get(key) for key in ("期刊", "版本", "范围")):
         raise ValueError("missing")
+    required = {"draft", "proof"} if has_comparison and not guide_only else set()
+    if any(row["guide"] for row in rows):
+        required.add("guide")
     warnings = [key + "缺失或内容有变化" for key, role in ROLES.items()
-                if (role in docs or (has_comparison and not guide_only and role in ("draft", "proof", "guide")))
+                if (role in docs or role in required)
                 and not docs.get(role, {}).get("ok")]
     return dict(title=fields["期刊"], version=fields["版本"], scope=fields["范围"],
                 edition="" if guide_only else fields.get("核对稿", "未注明版本"),
@@ -160,15 +187,19 @@ if __name__ == "__main__":
     args = parser.parse_args()
     root = args.root.resolve(strict=True)
     venue = read_venue(root)
-    if not venue or venue.get("error") or not venue["files"].get("guide", {}).get("ok"):
-        parser.error("check guide and file fingerprint first")
+    if not venue or venue.get("error"):
+        parser.error("check the format record first")
+    if not any(r["guide"] or r["proof"] for r in venue["rows"]):
+        print("No PDF pages to cache.")
     for role in ("guide", "proof"):
-        if not venue["files"].get(role, {}).get("ok"):
+        pages = sorted({n for row in venue["rows"] for n in row[role]})
+        if not pages:
             continue
+        if not venue["files"].get(role, {}).get("ok"):
+            parser.error(f"check {role} PDF and file fingerprint first")
         doc = venue["files"][role]
         dest = cache_dir(root, doc["sha"])
         dest.mkdir(parents=True, exist_ok=True)
-        pages = sorted({n for row in venue["rows"] for n in row[role]})
         with tempfile.TemporaryDirectory(dir=dest) as td:
             for page in pages:
                 stem = Path(td) / str(page)
