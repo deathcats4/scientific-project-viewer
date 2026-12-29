@@ -1726,6 +1726,7 @@ const code = [
   extractFn('buildRefIndex'),
   extractFn('numericCiteKeys'),
   extractFn('linkifyRefText'),
+  extractFn('pendingComment'),
   extractFn('getExportableComments'),
   extractFn('saveEditedComment'),
   extractFn('beginScope'),
@@ -1805,6 +1806,10 @@ ctx.state.comments = [
 ];
 assert.strictEqual(ctx.isLegacyComment(ctx.state.comments[1]), true);
 assert.strictEqual(ctx.inactiveCount(), 1);
+for (const [resolution, expected] of [['applied',false], ['rejected',false], ['needs_confirm',false], ['partial',true]]) {
+  ctx.DATA.comment_results['receipt-test'] = {resolution};
+  assert.strictEqual(ctx.pendingComment({comment_id:'receipt-test'}), expected);
+}
 ctx.DATA.comment_results['c-old-ver'] = {resolution:'applied'};
 assert.strictEqual(ctx.inactiveCount(), 0);
 ctx.DATA.figures = [{label:'Fig. 1',rel_path:'new.png'}];
