@@ -235,6 +235,8 @@ scientific-project-viewer/
 ├── WORD_DISCOVERY.md         # Word 项目识别、限制与回归依据
 ├── LEDGER_SPEC.md            # 纯追加式改稿与批注回执账本规范（Plan B）
 ├── README.md                 # 项目说明、30 秒体验与支持矩阵
+├── ROADMAP.md                # 桌面版与 Agent 协作计划、第一项开发任务和验收方法
+├── docs/prototypes/          # 仅用于演示的交互原型，使用虚构数据
 ├── LICENSE                   # MIT 许可证
 ├── AGENTS.md                 # 本仓开发约束、只读红线与隐私隔离规范
 ├── scripts/                  # 核心只读扫描器、历史抽取器、富渲染器、本地服务与单测

@@ -1,0 +1,128 @@
+<!doctype html>
+<html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Scientific Project Viewer · 桌面协作预览</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#f4f5f3;color:#233748;font:14px/1.65 "Microsoft YaHei UI",sans-serif}
+button,select{font:inherit;color:inherit;cursor:pointer}
+button{background:transparent;border:0;padding:0}
+h1,h2,h3,p{margin:0}
+header,nav,.row,.pair{display:flex;align-items:center;gap:12px}
+header,nav{padding:0 26px;background:white;border-bottom:1px solid #dde3e6}
+header{height:61px}
+nav{min-height:58px;flex-wrap:wrap;padding-block:8px}
+.logo{background:#173752;border-radius:8px;padding:9px;display:grid;gap:4px}
+.logo i{display:block;background:#fff;height:2px;width:17px}
+.logo i:last-child{width:11px}
+.brand{font-size:17px;letter-spacing:.1px}
+.right{margin-left:auto}
+.tag{display:inline-block;color:#236658;background:#e5f2ec;padding:3px 9px;border-radius:4px;font-size:12px}
+.plain{color:#687983;font-size:13px}
+.tab{border:1px solid #d9e1e2;background:#f1f4f4;padding:3px;border-radius:7px;display:flex;gap:3px}
+.tab button{padding:5px 13px;font-weight:600;font-size:13px;border-radius:4px;color:#566775}
+.tab .on{background:#173752;color:white}
+main{margin:auto;max-width:1580px;display:grid;grid-template-columns:204px minmax(350px,1fr) 354px;gap:22px;padding:26px}
+aside{padding:12px 0}
+.cap{font-weight:600;color:#657783;font-size:12px;letter-spacing:.7px}
+aside h2{font-size:18px;margin-top:6px}
+hr{border:0;border-top:1px solid #d9e1e2;margin:20px 0}
+.tree{padding:8px;margin:4px 0;color:#586979}
+.current{background:#e1eaed;color:#173752;border-left:3px solid #24557c;font-weight:600}
+.sub{margin-left:14px}
+.paper,section{background:#fff;border:1px solid #dde3e6;border-radius:9px;box-shadow:0 2px 4px #0f233505}
+.paper{min-height:655px;padding:26px clamp(22px,3.3vw,60px)}
+.pair{justify-content:space-between;flex-wrap:wrap}
+.paper h1{font:700 26px/1.45 SimSun,serif;margin:38px 0 18px}
+.bodytext{font:18px/2.05 SimSun,serif;text-align:justify;margin-bottom:16px}
+.paper mark{color:inherit;background:#fff0c6;padding:3px 0;border-bottom:2px solid #d7a44b}
+.note{margin:21px 0;padding:15px 18px;background:#fff9e9;border-left:3px solid #d4a04e}
+.note p{margin-top:5px}
+.tip{color:#7c632b;font-size:12px;font-weight:bold}
+section{padding:22px;align-self:start}
+section h2{font-size:19px;margin:6px 0 10px}
+section p{margin:8px 0}
+.box{background:#f4f7f7;padding:13px 15px;border-radius:6px;margin:14px 0}
+.step{padding:8px 0;display:flex;gap:10px;align-items:flex-start}
+.step i{font:600 12px Arial;background:#e8edee;border-radius:50%;min-width:22px;text-align:center;line-height:22px}
+.done i{background:#dbede4;color:#1d6f55}
+.btn{background:#173752;color:white;border-radius:6px;padding:10px 14px;width:100%;font-weight:bold;margin:16px 0 8px}
+.btn:hover{background:#275779}
+.link{color:#22605e;font-weight:600}
+.link:hover{text-decoration:underline}
+.cancel{width:100%;padding:6px}
+.ok{color:#22605e}
+.light{background:#e9f4ee;border-left-color:#42927b}
+del{background:#f9e3df;color:#a44133}
+ins{background:#dbf0e4;color:#175c42;text-decoration:none}
+summary{cursor:pointer;color:#275779}
+details p{font-size:13px}
+button:focus-visible,summary:focus-visible{outline:3px solid #db9e2f;outline-offset:3px}
+footer{text-align:center;font-size:12px;color:#637583;padding:0 20px 26px}
+@media(max-width:1060px){main{grid-template-columns:1fr 320px;padding:16px;gap:16px}
+aside{display:none}
+}
+@media(max-width:760px){main{display:flex;flex-direction:column}
+section,.paper{width:100%;min-height:0}
+.paper h1{font-size:22px;margin:20px 0 12px}
+.bodytext{font-size:16px}
+.brand{font-size:14px}
+header,nav{padding-inline:12px}
+header .plain{display:none}
+nav .right{margin-left:0}
+.tab button{padding:6px 9px}
+}
+</style>
+<header><span class="logo"><i></i><i></i><i></i></span><b class="brand">Scientific Project Viewer</b><span class="plain">/　桌面协作预览</span><span class="tag right">交互示意 · 虚构数据</span></header>
+<nav><b>青岚河砂岩研究</b><span class="plain">/　文稿审阅　/　讨论</span><div class="tab right"><button id="fromViewer">从工作台发起</button><button id="fromAgent">从 Agent 发起</button></div><button class="link" id="reset">重演</button></nav>
+<main>
+<aside>
+<div class="cap">当前项目</div><h2>青岚河砂岩研究</h2>
+<div class="plain" id="version"></div>
+<hr>
+<div class="cap">文稿目录</div>
+<div class="tree">1　引言</div>
+<div class="tree">2　样品与方法</div>
+<div class="tree">3　结果</div>
+<div class="tree">4　讨论</div>
+<div class="tree sub current">4.2　含量差异</div>
+<div class="tree">5　结论</div>
+<hr>
+<div class="cap">本段关联</div>
+<div class="tree">表 2　样品分组统计</div>
+<div class="tree">作者要求　2 条</div>
+<div class="tree">期刊格式　1 条</div>
+</aside>
+<article class="paper" id="paper"></article>
+<section id="agent" aria-live="polite"></section>
+</main>
+<footer>本页只演示操作流程。不会读取论文、连接 Agent 或保存修改。切换路径会重置演示。</footer>
+<script>
+let mode=0, stage=0, keep=true;
+const $=id=>document.getElementById(id);
+function restart(m){mode=m;stage=0;keep=true;render()}
+$('fromViewer').onclick=()=>restart(0);$('fromAgent').onclick=()=>restart(1);$('reset').onclick=()=>restart(mode);
+function render(){
+ const returned=stage>=2,accepted=stage===3;
+ $('fromViewer').className=mode?'':'on';$('fromAgent').className=mode?'on':'';
+ $('version').textContent=accepted?'当前稿 v13 · 已复核':'当前稿 v12 · 中文稿';
+ const old='北段样品的铀含量高于南段。',upd='北段样品的铀含量均值高于南段，但两组取值范围有重叠。';
+ const sentence=accepted?upd:returned?'<del>'+old+'</del> <ins>'+upd+'</ins>':'<mark>'+old+'</mark>';
+ $('paper').innerHTML='<div class="pair"><span class="cap">正文　 /　 '+(accepted?'v13':returned?'v12 → v13　建议修改':'v12')+'</span><span class="tag">'+(accepted?'已采纳':returned?'待作者复核':'定位到第 2 段')+'</span></div><h1>4.2　不同河段砂岩的铀含量差异</h1><p class="bodytext">北段砂岩样品的铀含量为 3.1～8.4 μg/g，均值为 5.6 μg/g。南段样品的铀含量为 2.6～6.2 μg/g，均值为 4.3 μg/g（表 2）。</p><p class="bodytext">'+sentence+'两河段砂岩的粒度组成也存在差异。</p>'+
+ '<div class="note '+(accepted?'light':'')+'"><div class="tip">'+(mode?'作者在 Agent 对话中的要求':'作者批注　·　第 2 段')+'</div><p>这里只能说均值高。别把两组写成完全分开了，其他句子不动。</p></div>'+
+ '<details open><summary>核对依据　·　表 2 原始统计</summary><div class="box"><div class="pair"><b>分组</b><b>范围（μg/g）</b><b>均值（μg/g）</b></div><div class="pair"><span>北段</span><span>3.1～8.4</span><span>5.6</span></div><div class="pair"><span>南段</span><span>2.6～6.2</span><span>4.3</span></div></div></details>'+
+ '<details><summary>查看期刊格式依据</summary><p>示例期刊投稿模板 · 第 3 页。表中单位写在列名后，正文按表号引用。</p></details>';
+ const title=['本次交给 Codex','Agent 已收到任务','检查返回的改动','已采纳新版本'][stage];
+ const subtitle=mode?['Codex 请求读取本段依据','已提供获准的项目材料','修改已回到工作台','已采纳新版本'][stage]:title;
+ const items=['提供上下文','收到修改建议','作者复核'];
+ $('agent').innerHTML='<div class="pair"><span class="cap">AGENT 协作</span><span class="tag">Codex · 模拟</span></div><h2>'+subtitle+'</h2><p class="plain">'+(mode?'在对话里发起，回到项目查看依据与结果。':'在正文选中批注，交给已连接的 Agent。')+'</p>'+
+ (stage<2?'<div class="box"><b>允许的操作</b><p>围绕 v12 的第 4.2 节第 2 段提出改句，只读表 2，保留原稿。</p></div><b>本轮写作依据</b><p>① 比较均值时保留统计限定词。</p><p>② 保留原句主语及段落顺序。</p><p class="plain">来源　项目要求 · 个人写作经验</p>':
+ '<div class="box"><b>1 处改动　·　仅限所选句子</b><p>补回“均值”，说明取值范围有重叠。其余句子和数据未变。</p><p class="plain">基线 v12　·　表 2　·　作者批注</p></div><b>写作经验</b><p>组间均值的差异不能写成所有样品都存在高低关系。</p><button class="link" id="keep">'+(keep?'本项目沿用中 · 停用':'已停用 · 恢复')+'</button>')+
+ '<hr>'+items.map((item,i)=>'<div class="step '+(stage>i?'done':'')+'"><i>'+(stage>i?'✓':i+1)+'</i>'+item+'</div>').join('')+
+ '<button id="next" class="btn">'+[(mode?'模拟提供本段依据':'模拟发送选中的批注'),'模拟收到改稿','采纳为 v13（演示）','体验另一条路径'][stage]+'</button>'+
+ (stage===1||stage===2?'<button id="cancel" class="link cancel">'+(stage===1?'取消任务':'保留 v12，退回建议')+'</button>':'')+
+ '<p class="plain">试用演示　·　没有真实消息或文件写入</p>';
+ $('next').onclick=()=>{if(accepted)restart(1-mode);else{stage++;render()}};
+ if($('cancel'))$('cancel').onclick=()=>restart(mode);
+ if($('keep'))$('keep').onclick=()=>{keep=!keep;render()};
+}
+render();
+</script></html>
