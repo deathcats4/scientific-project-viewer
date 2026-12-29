@@ -17,6 +17,7 @@ import mimetypes
 import os
 import posixpath
 import re
+import stat
 import subprocess
 import sys
 import tempfile
@@ -5117,6 +5118,24 @@ def default_output_path(root: Path) -> Path:
     return Path(tempfile.gettempdir()) / "scientific-project-viewer" / filename
 
 
+def _check_output_path(path: Path, root: Path, flag: str) -> bool:
+    if is_path_within(path, root):
+        print(f"Error: {flag} must stay outside target project directory: {path}", file=sys.stderr)
+        return False
+    try:
+        info = path.stat()
+    except FileNotFoundError:
+        return True
+    except OSError as exc:
+        print(f"Error: {flag}: {exc}", file=sys.stderr)
+        return False
+    # A hard link outside the project can still refer to the manuscript itself.
+    if not stat.S_ISREG(info.st_mode) or info.st_nlink > 1:
+        print(f"Error: {flag} must name a regular file without other hard links: {path}", file=sys.stderr)
+        return False
+    return True
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         description="Read-only scientific review workbench generator (Plan A + Plan B)."
@@ -5176,8 +5195,7 @@ def main(argv: list[str] | None = None) -> int:
             print("Error: --index-only requires --json and excludes --out/--serve/--share/--open.", file=sys.stderr)
             return 2
         jp = Path(args.json_out).resolve()
-        if is_path_within(jp, root) or (jp.is_file() and jp.stat().st_nlink > 1):
-            print("Error: --json must stay outside target project directory.", file=sys.stderr)
+        if not _check_output_path(jp, root, "--json"):
             return 2
         meta = parse_writing_metadata(root)
         _, prev, _, scores = pick_manuscripts(root, scan_directory(root), meta, args.manuscript, args.baseline)
@@ -5204,8 +5222,7 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.serve:
         inbox = Path(args.inbox).resolve() if args.inbox else default_inbox_path(compute_project_id(root))
-        if is_path_within(inbox, root):
-            print(f"Error: --inbox must stay outside target project directory: {inbox}", file=sys.stderr)
+        if not _check_output_path(inbox, root, "--inbox"):
             return 2
         template_path = Path(__file__).resolve().parent.parent / "templates" / "workbench.html"
         live_state = LiveWorkbenchState(
@@ -5221,15 +5238,13 @@ def main(argv: list[str] | None = None) -> int:
         return run_live_server(live_state, port=args.port, open_browser=args.open)
 
     out_path = Path(args.out).resolve() if args.out else default_output_path(root)
-    if is_path_within(out_path, root):
-        print(f"Error: --out must stay outside target project directory: {out_path}", file=sys.stderr)
+    if not _check_output_path(out_path, root, "--out"):
         return 2
 
     jp: Path | None = None
     if args.json_out:
         jp = Path(args.json_out).resolve()
-        if is_path_within(jp, root):
-            print(f"Error: --json must stay outside target project directory: {jp}", file=sys.stderr)
+        if not _check_output_path(jp, root, "--json"):
             return 2
         if os.path.normcase(str(jp)) == os.path.normcase(str(out_path)):
             print("Error: --out and --json must not point to the same file.", file=sys.stderr)
