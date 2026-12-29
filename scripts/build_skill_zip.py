@@ -57,7 +57,7 @@ def build_zip(version: str, out_path: Path | None = None) -> Path:
 
 def main() -> int:
     parser = argparse.ArgumentParser(description="Build allowlisted skill release ZIP.")
-    parser.add_argument("--version", default="1.6.0", help="Release version tag (default: 1.6.0).")
+    parser.add_argument("--version", default="1.6.1", help="Release version tag (default: 1.6.1).")
     args = parser.parse_args()
     out = build_zip(args.version)
     print(str(out))

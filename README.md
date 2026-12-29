@@ -1,4 +1,4 @@
-# Scientific Project Viewer｜科研项目透视与审阅工作台（v1.6.0）
+# Scientific Project Viewer｜科研项目透视与审阅工作台（v1.6.1）
 
 > **阿杜与猫 · Scientific Skills** 系列独立模块。  
 > 用 Python 标准库生成本地审阅网页。无需 Git 或改稿台账。扫描器只读论文目录，批注另存，可按作者要求交给写作 Agent。
@@ -81,7 +81,7 @@ python -B -X utf8 scripts/read_comments.py --viewer "<LIVE_URL>" --root "<项目
 
 省略 `--latest 2` 读取全部当前待办。指定范围可加 `--revision 6 --comment-id c1 --comment-id c2`。脚本先核对项目和收件箱，再筛选稿件、图件和回执，最后按创建时间选取。关联批注保留所有选句。部分完成的意见附原回执，已执行的意见跳过。需确认、已拒绝或定位依据变化的意见单列在 `review_required`，旧版和未匹配文件的意见单列在 `inactive_comments`。两类均只显示定位信息与状态，不自动执行。读取命令不会改稿或写回执。
 
-## 真实支持矩阵（v1.6.0）
+## 真实支持矩阵（v1.6.1）
 
 | 维度 | 当前已实现能力 |
 | :--- | :--- |
