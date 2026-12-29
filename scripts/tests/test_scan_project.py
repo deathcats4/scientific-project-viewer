@@ -842,6 +842,40 @@ assert.strictEqual(pane.scrollTop, 980);
             model = sp.analyze_project(root)
             self.assertEqual([e.rel_path for e in model["active_list"]], ["manuscript_v1.md"])
 
+    def test_cli_rejects_hardlinked_outputs_before_writing(self) -> None:
+        for flag in ("--out", "--json", "--inbox"):
+            with self.subTest(flag=flag), tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp) / "paper"
+                manuscript = root / "paper.md"
+                write_text(manuscript, "# Study\n\nOriginal manuscript.\n")
+                original = manuscript.read_bytes()
+                linked = Path(tmp) / "linked"
+                linked.hardlink_to(manuscript)
+                other = Path(tmp) / "preview" / "other"
+                if flag == "--inbox":
+                    argv = ["--root", str(root), "--serve", "--inbox", str(linked)]
+                else:
+                    other_flag = "--json" if flag == "--out" else "--out"
+                    argv = ["--root", str(root), flag, str(linked), other_flag, str(other)]
+
+                rc = sp.main(argv)
+
+                self.assertEqual(manuscript.read_bytes(), original)
+                self.assertEqual(rc, 2)
+                self.assertFalse(other.parent.exists())
+
+    def test_cli_rejects_directory_outputs_before_writing(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "paper"
+            write_text(root / "paper.md", "# Study\n\nOriginal manuscript.\n")
+            preview = Path(tmp) / "preview.html"
+            write_text(preview, "Previous report")
+            for args in (["--out", tmp], ["--out", str(preview), "--json", tmp],
+                         ["--index-only", "--json", tmp], ["--serve", "--inbox", tmp]):
+                with self.subTest(args=args):
+                    self.assertEqual(sp.main(["--root", str(root), *args]), 2)
+                    self.assertEqual(preview.read_text(encoding="utf-8"), "Previous report")
+
     def test_p0_stable_project_id_and_target_para_index_across_baselines(self) -> None:
         """P0: project_id stays stable across v1->v2 bumps, and target_idx stays invariant across diff baselines."""
         with tempfile.TemporaryDirectory() as tmp:
