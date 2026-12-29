@@ -23,6 +23,7 @@ metadata:
 | 生成给导师查看的脱敏网页 | `scan_project.py --root <项目目录> --share --out <项目外路径>/paper_share.html` |
 | 读取作者指定的实时批注 | 使用 `read_comments.py`，参数和输出见 [CLI_JSON.md](CLI_JSON.md) |
 | 查看作者反馈、样刊学习或版面依据 | 启动实时看板，使用 `LIVE_URL` 后加 `#learning`。离线及分享页不嵌入个人经验库 |
+| 选用本地学术 Skill、预览本轮要求或核对插件曾提供的参考 | 打开实时看板 `#academic`。预览仅用于交接。插件记录只说明已返回的上下文，实际读取、采用或修改须另有证据。见[学术工具](README.md#学术工具) |
 | 查看期刊格式、投稿指南或样式 | 打开实时看板顶栏的“期刊格式”或在实时地址后加 `#venue`。读取项目内的 `VENUE-FORMAT.md`，第一稿前即可查看。官网链接、文字出处和 PDF 页码可并列使用，无需强制提供 PDF。仅在作者想核对稿件时进入“对照稿件”或 `#venue-compare`。原页预览和结构见 [README](README.md#期刊格式如何交给看板) |
 
 “写作经验”由本机实时服务提供。作者可从已保存批注提炼要求、手动记录，或允许配套写作 Skill 在当前项目自动沿用明确的纠正。审阅后保留的表达仅作文风参考。没有全局监听。未经作者授权不启用采集、不扩大范围。个人记录保存在论文目录外的 `~/.scientific-project-viewer/learning-v1/rules/`。具体边界见 [README](README.md#写作经验)。

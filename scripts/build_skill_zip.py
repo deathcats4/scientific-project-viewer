@@ -27,6 +27,9 @@ ALLOWLIST_FILES = (
     "scripts/mathtype_ole.py",
     "scripts/live_server.py",
     "scripts/learning.py",
+    "scripts/academic_bridge.py",
+    "scripts/build_academic_plugins.py",
+    "scripts/tests/test_academic_bridge.py",
     "scripts/project_overview.py",
     "scripts/research.py",
     "scripts/check_manuscript.py",
@@ -43,6 +46,7 @@ ALLOWLIST_FILES = (
     "scripts/tests/test_mathtype_ole.py",
     "templates/workbench.html",
     "templates/learning.js",
+    "templates/academic.js",
     "templates/overview.js",
     "templates/research.js",
 )

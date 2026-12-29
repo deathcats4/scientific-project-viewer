@@ -26,6 +26,7 @@ import webbrowser
 from pathlib import Path
 from typing import Any, Callable
 from learning import Library
+import academic_bridge as bridge
 from project_overview import overview
 from research import research
 from venue_format import preview, read_venue
@@ -365,7 +366,7 @@ class LiveWorkbenchState:
             if "/*SPV_LEARNING*/" in template:
                 module = Path(__file__).resolve().parents[1] / "templates" / "learning.js"
                 template = template.replace("/*SPV_LEARNING*/", "\n".join(
-                    path.read_text(encoding="utf-8") for path in (module, module.with_name("overview.js"), module.with_name("research.js"))
+                    path.read_text(encoding="utf-8") for path in (module, module.with_name("overview.js"), module.with_name("research.js"), module.with_name("academic.js"))
                 ))
             safe_json = json.dumps(payload, ensure_ascii=False).replace("</", "<\\/")
             title = model["project_name"]
@@ -671,11 +672,13 @@ def create_live_server(state: LiveWorkbenchState, port: int = 0) -> http.server.
                     self._send_json(404, {"error": "page_unavailable"})
                 return
 
-            if path in ("/api/overview", "/api/research"):
+            if path in ("/api/overview", "/api/research", "/api/academic"):
                 if self.headers.get("X-SPV-Token") != state.csrf_token:
                     self._send_json(403, {"error": "invalid_csrf_token"})
                     return
-                if path == "/api/research":
+                if path == "/api/academic":
+                    self._send_json(200, bridge.dashboard(state.root))
+                elif path == "/api/research":
                     _, snapshot, _ = state.get_snapshot(force=False)
                     self._send_json(200, research(state.root, snapshot["manuscripts"]))
                 else:
@@ -760,7 +763,7 @@ def create_live_server(state: LiveWorkbenchState, port: int = 0) -> http.server.
                 return
 
             path = self.path.split("?", 1)[0]
-            if path not in ("/api/comments", "/api/drafts", "/api/learning"):
+            if path not in ("/api/comments", "/api/drafts", "/api/learning", "/api/academic"):
                 self._send_json(404, {"error": "not_found"}, close=True)
                 return
 
@@ -795,6 +798,21 @@ def create_live_server(state: LiveWorkbenchState, port: int = 0) -> http.server.
                 self._send_json(400, {"error": "invalid_json"})
                 return
 
+            if path == "/api/academic":
+                try:
+                    if not isinstance(body, dict):
+                        raise ValueError()
+                    if "enabled" in body:
+                        result = {"enabled": bridge.enable(state.root, body["enabled"])}
+                    else:
+                        args = [body.get(k, "") for k in ("task", "group", "tool")]
+                        if not all(isinstance(s, str) and len(s) <= 3000 for s in args):
+                            raise ValueError()
+                        result = bridge.plan(state.root, *args)
+                    self._send_json(200, result)
+                except (ValueError, OSError, KeyError, TypeError):
+                    self._send_json(400, {"error": "invalid_bridge_request"})
+                return
             if path == "/api/learning" and isinstance(body, dict):
                 try:
                     library = Library(state.root)

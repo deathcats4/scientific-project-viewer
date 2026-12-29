@@ -5556,6 +5556,9 @@
       }
 
       function switchView(viewName, options) {
+        if (viewName !== "academic" && location.hash === "#academic") {
+          history.replaceState(null, "", location.pathname + location.search);
+        }
         if (state.view === "timeline" && viewName !== "timeline") {
           state.customDiffSeq += 1;
           document.getElementById("tl-compare-status").textContent = "";
@@ -5577,6 +5580,7 @@
         document.getElementById("btn-toggle-rail").style.display = (viewName === "review" || viewName === "figures") ? "" : "none";
         if (viewName === "figures") renderFiguresView();
         else if (viewName === "overview" && openOverview) openOverview();
+        else if (viewName === "academic" && openAcademic) openAcademic();
         else if (viewName === "research" && openResearch) openResearch();
         else if (viewName === "venue" && openVenue) openVenue();
         else if (viewName === "learning" && openLearning) openLearning(options);
@@ -7071,7 +7075,7 @@
       }
 
       // Boot
-      var openLearning, openVenue, openOverview, openResearch;
+      var openLearning, openVenue, openOverview, openResearch, openAcademic;
       /*SPV_LEARNING*/
       initTopbar();
       var initMs = currentMs();
@@ -7092,6 +7096,7 @@
       if (LIVE) {
         loadLiveComments().finally(function () {
           restoreDrafts();
+          if (openAcademic && location.hash === "#academic" && state.view === "review") switchView("academic");
           if (openResearch && /^#research(\/|$)/.test(location.hash) && state.view === "review") switchView("research");
           if (openOverview && location.hash === "#overview" && state.view === "review") switchView("overview");
           if (openVenue && location.hash === "#venue" && state.view === "review") switchView("venue");

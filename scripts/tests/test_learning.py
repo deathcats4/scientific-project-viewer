@@ -259,6 +259,13 @@ class LearningTest(unittest.TestCase):
             self.assertEqual(hdrs2.get("Connection", "").lower(), "close")
 
             auth = {"Origin": origin, "X-SPV-Token": state.csrf_token}
+            self.assertEqual(req("GET", "/api/academic")[0], 403)
+            self.assertEqual(req("POST", "/api/academic", {"enabled": True})[0], 403)
+            self.assertFalse(json.loads(req("GET", "/api/academic", headers=access)[2])["enabled"])
+            self.assertEqual(req("POST", "/api/academic", {"enabled": "yes"}, auth)[0], 400)
+            self.assertTrue(json.loads(req("POST", "/api/academic", {"enabled": True}, auth)[2])["enabled"])
+            self.assertTrue(json.loads(req("POST", "/api/academic", {"task": "盲写引言"}, auth)[2])["limited"])
+            self.assertEqual(json.loads(req("GET", "/api/academic", headers=access)[2])["runs"], [])
             status, _, raw = req("POST", "/api/learning", {"capture": True}, auth)
             self.assertEqual(status, 200)
             self.assertTrue(json.loads(raw.decode("utf-8"))["capture"])

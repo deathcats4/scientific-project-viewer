@@ -83,7 +83,7 @@ class Library:
             self.capture.unlink(missing_ok=True)
         return {"capture": value}
 
-    def read(self):
+    def cards(self):
         self.check()
         cards = []
         for path in self.folder.glob("*.json"):
@@ -95,7 +95,10 @@ class Library:
             elif row["status"] == "personal":
                 cards.append({k: row[k] for k in ("id", "revision", "rule", "context", "category", "updated", "status")}
                              | dict(external=True, source="其他项目已确认", history=[]))
-        return dict(cards=sorted(cards, key=lambda r: r["updated"], reverse=True),
+        return sorted(cards, key=lambda r: r["updated"], reverse=True)
+
+    def read(self):
+        return dict(cards=self.cards(),
                     capture=self.capture.is_file(), adaptive=self.capture.is_file() and self.adaptive.is_file(),
                     **evidence(self.root))
 

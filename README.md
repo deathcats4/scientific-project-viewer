@@ -43,6 +43,24 @@ python scripts/check_manuscript.py --root "<项目目录>" --lint "<写作 Skill
 
 实时看板顶栏“文件与归档”右侧是“期刊格式”，也可在实时地址后加 `#venue`。写第一稿前就能按栏目浏览要求、搜索关键词、点开期刊原页。后续有成品核对记录时，可从“对照稿件”查看同一条要求的落实情况。
 
+## 学术工具
+
+在本机实时看板点「学术工具」或打开 `#academic`。选择写作、审稿、引文、全文、绘图、排版、数据或汇报，输入要求。可自行选一个本地 Skill，展开「预览完整任务」核对后复制给当前项目的 Agent。切换类别会保留尚未刷新的任务文字。复制内容可能含本机路径和个人偏好，只交给允许读取该项目的客户端。找到入口仅表示对应的 `SKILL.md` 存在，所需软件、连接及登录状态另行确认。
+
+可选的本机插件 `scientific-workbench` 使用相同的筛选逻辑。以下命令在 Viewer 仓库根目录运行，输出目录需为空且位于论文目录之外。按需要选择客户端安装，保留本地市场目录。安装包绑定生成时的 Python 和当前用户路径，请在使用的电脑上生成。
+
+```powershell
+$out = Join-Path $HOME ".scientific-project-viewer/bundles/local-01"
+python -B -X utf8 scripts/build_academic_plugins.py $out
+codex plugin marketplace add "$out/codex"
+codex plugin add scientific-workbench@scientific-local
+agy plugin install "$out/antigravity/scientific-workbench"
+```
+
+在 Codex 的 Settings → Hooks 或 CLI 的 `/hooks` 审阅并信任钩子。客户端加载插件后，在目标项目勾选「本项目自动补充上下文」。插件在项目及子目录按当前请求关键词选择相关入口与经验。识别到盲写、限制材料或已附预览内容时跳过。关键词可能漏判，严格隔离任务请先关闭该项目开关。插件无需看板常驻，不改稿，不调用外部服务。宿主会将返回的要求和路径作为模型上下文处理。写作经验的学习开关单独管理。
+
+在对应项目新会话中输入“重写讨论前，先列要保留的判断和写法，先不改文件”，回到本页点「刷新」。右栏显示插件返回过的要求和建议入口，结束事件到达后可比较项目根目录或 `01_主稿` 下 `manuscript_v数字[_zh或_en]` 的 Markdown、DOCX、TeX 版本。记录保存在 `~/.scientific-project-viewer/bridge-v1/`，含时间、客户端、类别、工具名、规则版本号和稿件版本元数据，不存对话或稿件正文。显示时按权限回查经验库。记录无法证明 Agent 已阅读、执行或遵循。手动预览与复制不会生成记录。
+
 ## 写作经验
 
 运行 `python scripts/scan_project.py --root "<项目目录>" --serve`，打开打印的地址后点“写作经验”，也可在地址后加 `#learning`。
