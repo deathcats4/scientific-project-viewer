@@ -1,0 +1,1204 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>历代脉络 / 多轮迭代改造方案对比（方案 1 / 2 / 3 / 现行版）</title>
+  <style>
+    :root {
+      --bg-app: #F6F5F1;
+      --bg-rail: #FAF9F7;
+      --bg-paper: #FFFFFF;
+      --bg-subtle: #F1EFEA;
+      --ink: #18181B;
+      --ink-2: #3F3F46;
+      --ink-3: #64646E;
+      --line: #E5E3DD;
+      --line-strong: #D4D1C8;
+      --accent: #1E3A5F;
+      --accent-soft: #EBF1F7;
+      --amber: #B45309;
+      --amber-bg: #FEF6E4;
+      --amber-line: #EAB308;
+      --ok-bg: #E7F6EC;
+      --ok-ink: #065F46;
+      --del-bg: #FDECEC;
+      --del-ink: #991B1B;
+      --font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+      --font-mono: ui-monospace, SFMono-Regular, "Cascadia Mono", Consolas, Menlo, monospace;
+    }
+
+    *, *::before, *::after { box-sizing: border-box; }
+    html, body {
+      margin: 0;
+      padding: 0;
+      height: 100%;
+      background: var(--bg-app);
+      color: var(--ink);
+      font-family: var(--font-sans);
+      font-size: 13.5px;
+      line-height: 1.55;
+      overflow: hidden;
+    }
+    button, input, select { font: inherit; color: inherit; }
+    button { cursor: pointer; }
+
+    /* Prototype comparison bar */
+    .proto-bar {
+      height: 48px;
+      background: #172A40;
+      color: #F4F7FA;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 0 18px;
+      font-size: 13px;
+      border-bottom: 1px solid #0F1D2E;
+      user-select: none;
+    }
+    .proto-left { display: flex; align-items: center; gap: 10px; min-width: 0; }
+    .proto-badge {
+      background: rgba(255,255,255,.14);
+      color: #E2ECF5;
+      font-size: 11px;
+      font-weight: 600;
+      padding: 2px 8px;
+      border-radius: 4px;
+      white-space: nowrap;
+    }
+    .proto-seg {
+      display: inline-flex;
+      background: rgba(255,255,255,.1);
+      padding: 3px;
+      border-radius: 7px;
+      gap: 3px;
+      flex-shrink: 0;
+    }
+    .proto-seg button {
+      border: 0;
+      background: transparent;
+      color: #C9D7E6;
+      padding: 5px 11px;
+      border-radius: 5px;
+      font-size: 12.5px;
+      font-weight: 600;
+      white-space: nowrap;
+    }
+    .proto-seg button:hover { color: #FFFFFF; background: rgba(255,255,255,.08); }
+    .proto-seg button.is-active {
+      background: #FFFFFF;
+      color: #172A40;
+      box-shadow: 0 1px 3px rgba(0,0,0,.22);
+    }
+
+    /* Simulated workbench top nav */
+    .app-topbar {
+      height: 44px;
+      background: var(--bg-rail);
+      border-bottom: 1px solid var(--line);
+      padding: 0 18px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 14px;
+    }
+    .app-brand {
+      display: flex;
+      align-items: baseline;
+      gap: 8px;
+      white-space: nowrap;
+    }
+    .app-brand strong { font-size: 14.5px; color: var(--ink); }
+    .app-ver { font-family: var(--font-mono); font-size: 12px; font-weight: 700; color: var(--accent); }
+    .app-venue { font-size: 12px; color: var(--ink-3); }
+    .app-nav {
+      display: flex;
+      align-items: stretch;
+      height: 100%;
+      gap: 2px;
+      overflow-x: auto;
+    }
+    .nav-item {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      padding: 0 11px;
+      font-size: 13px;
+      color: var(--ink-3);
+      border-bottom: 2px solid transparent;
+      white-space: nowrap;
+    }
+    .nav-item.is-active {
+      color: var(--ink);
+      font-weight: 600;
+      border-bottom-color: var(--accent);
+    }
+    .nav-cnt { font-size: 11px; color: var(--ink-3); font-family: var(--font-mono); }
+    .nav-removed-hint {
+      display: inline-flex;
+      align-items: center;
+      font-size: 11.5px;
+      color: var(--ok-ink);
+      background: var(--ok-bg);
+      padding: 2px 8px;
+      border-radius: 99px;
+      white-space: nowrap;
+    }
+
+    /* Main viewport */
+    .stage-root {
+      height: calc(100vh - 92px);
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+    }
+    .explain-strip {
+      flex: none;
+      background: #F4F7FA;
+      border-bottom: 1px solid var(--line);
+      padding: 7px 18px;
+      font-size: 12.5px;
+      color: var(--ink-2);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+    .explain-strip strong { color: var(--accent); }
+
+    .pane-body {
+      flex: 1;
+      min-height: 0;
+      display: flex;
+      overflow: hidden;
+    }
+
+    /* Common cards & pills */
+    .pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      font-size: 11.5px;
+      padding: 1px 7px;
+      border-radius: 4px;
+      border: 1px solid var(--line-strong);
+      background: var(--bg-paper);
+      color: var(--ink-2);
+      white-space: nowrap;
+    }
+    .pill--blue { background: var(--accent-soft); border-color: #BDD0E3; color: var(--accent); font-weight: 600; }
+    .pill--ok { background: var(--ok-bg); border-color: #B7E4C7; color: var(--ok-ink); font-weight: 600; }
+    .pill--amber { background: var(--amber-bg); border-color: #F3D18A; color: var(--amber); font-weight: 600; }
+    .pill--mono { font-family: var(--font-mono); font-size: 11px; }
+
+    del { background: var(--del-bg); color: var(--del-ink); text-decoration: line-through; padding: 0 2px; border-radius: 2px; }
+    ins { background: var(--ok-bg); color: var(--ok-ink); text-decoration: none; padding: 0 2px; border-radius: 2px; }
+
+    .btn-sm {
+      border: 1px solid var(--line-strong);
+      background: var(--bg-paper);
+      color: var(--ink-2);
+      border-radius: 6px;
+      padding: 4px 10px;
+      font-size: 12px;
+      font-weight: 600;
+    }
+    .btn-sm:hover { border-color: var(--accent); color: var(--accent); }
+    .btn-sm.is-on { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); }
+
+    /* =========================================================================
+       PLAN 1: Demoted into Manuscript Review -> Milestone Snapshot Drawer
+       ========================================================================= */
+    .p1-wrap { flex: 1; display: flex; min-height: 0; overflow: hidden; }
+    .p1-drawer {
+      width: 318px;
+      flex: none;
+      background: var(--bg-rail);
+      border-right: 1px solid var(--line);
+      display: flex;
+      flex-direction: column;
+      min-height: 0;
+    }
+    .p1-drawer.is-closed { display: none; }
+    .p1-drawer-head {
+      padding: 12px 14px;
+      border-bottom: 1px solid var(--line);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      background: var(--bg-paper);
+    }
+    .p1-drawer-scroll {
+      flex: 1;
+      overflow-y: auto;
+      padding: 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .ms-card {
+      width: 100%;
+      text-align: left;
+      border: 1.5px solid var(--line);
+      background: var(--bg-paper);
+      border-radius: 8px;
+      padding: 10px 11px;
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+      transition: border-color .12s, background .12s;
+    }
+    .ms-card:hover { border-color: #9BB6D1; }
+    .ms-card.is-selected {
+      border-color: var(--accent);
+      background: #F6FAFE;
+      box-shadow: 0 0 0 2px rgba(30,58,95,.1);
+    }
+    .ms-card-top { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+    .ms-ver { font-family: var(--font-mono); font-weight: 700; color: var(--accent); font-size: 12.5px; }
+    .ms-date { font-size: 11px; color: var(--ink-3); }
+    .ms-title { font-weight: 600; font-size: 13px; color: var(--ink); }
+    .ms-stats { display: flex; flex-wrap: wrap; gap: 4px; }
+    .ms-fold-btn {
+      width: 100%;
+      border: 1px dashed var(--line-strong);
+      background: transparent;
+      color: var(--ink-3);
+      border-radius: 6px;
+      padding: 5px 10px;
+      font-size: 11.5px;
+      text-align: center;
+    }
+    .ms-fold-btn:hover { background: var(--bg-subtle); color: var(--ink); }
+    .ms-minor-list {
+      border-left: 2px solid var(--line-strong);
+      margin-left: 12px;
+      padding-left: 10px;
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+    }
+    .ms-minor-row {
+      width: 100%;
+      text-align: left;
+      border: 1px solid var(--line);
+      background: var(--bg-paper);
+      border-radius: 5px;
+      padding: 5px 8px;
+      font-size: 12px;
+      color: var(--ink-2);
+      display: flex;
+      justify-content: space-between;
+      gap: 6px;
+    }
+    .ms-minor-row:hover { border-color: var(--accent); }
+    .ms-minor-row.is-selected { border-color: var(--accent); background: var(--accent-soft); color: var(--accent); font-weight: 600; }
+
+    .p1-reader {
+      flex: 1;
+      min-width: 0;
+      display: flex;
+      flex-direction: column;
+      background: var(--bg-paper);
+    }
+    .p1-reader-bar {
+      padding: 8px 20px;
+      border-bottom: 1px solid var(--line);
+      background: var(--bg-rail);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+    .p1-paper {
+      flex: 1;
+      overflow-y: auto;
+      padding: 26px clamp(24px, 5vw, 72px) 48px;
+      max-width: 860px;
+      margin: 0 auto;
+      width: 100%;
+    }
+    .p1-paper h2 { font-size: 19px; margin: 22px 0 10px; color: var(--ink); }
+    .p1-paper p { font-size: 15px; line-height: 1.9; color: var(--ink); margin: 0 0 14px; }
+    .diff-summary-bar {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      align-items: center;
+      background: var(--bg-rail);
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      padding: 10px 14px;
+      margin-bottom: 18px;
+      font-size: 12.5px;
+    }
+
+    /* =========================================================================
+       PLAN 2: Milestone Strip + Section x Version Heatmap Matrix
+       ========================================================================= */
+    .p2-wrap {
+      flex: 1;
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) 390px;
+      min-height: 0;
+      overflow: hidden;
+    }
+    .p2-main {
+      overflow-y: auto;
+      padding: 18px 24px 36px;
+      background: var(--bg-paper);
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+    }
+    .stage-chain {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+      background: var(--bg-rail);
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      padding: 10px 14px;
+    }
+    .stage-node {
+      display: flex;
+      flex-direction: column;
+      gap: 1px;
+      padding: 5px 11px;
+      border-radius: 6px;
+      border: 1px solid var(--line-strong);
+      background: var(--bg-paper);
+      font-size: 12px;
+    }
+    .stage-node.is-curr { background: var(--accent-soft); border-color: #9BB6D1; }
+    .stage-node strong { font-family: var(--font-mono); color: var(--accent); font-size: 12px; }
+    .stage-node span { font-size: 11px; color: var(--ink-3); }
+    .stage-arr { color: #A1A1AA; font-size: 13px; }
+
+    .hm-table {
+      width: 100%;
+      border-collapse: separate;
+      border-spacing: 6px;
+      table-layout: fixed;
+    }
+    .hm-table th {
+      font-size: 12px;
+      font-weight: 700;
+      color: var(--ink-2);
+      padding: 6px 8px;
+      text-align: center;
+      background: var(--bg-rail);
+      border-radius: 6px;
+      border: 1px solid var(--line);
+    }
+    .hm-table th:first-child { text-align: left; width: 148px; }
+    .hm-sec-cell {
+      font-size: 12.5px;
+      font-weight: 600;
+      color: var(--ink);
+      padding: 10px 10px;
+      background: var(--bg-rail);
+      border-radius: 6px;
+      border: 1px solid var(--line);
+    }
+    .hm-btn {
+      width: 100%;
+      height: 54px;
+      border-radius: 7px;
+      border: 1.5px solid transparent;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 2px;
+      font-size: 11.5px;
+      transition: transform .08s, border-color .12s;
+    }
+    .hm-btn:hover:not(:disabled) { transform: translateY(-1px); border-color: var(--accent); }
+    .hm-btn.is-selected { border-color: var(--accent); box-shadow: 0 0 0 2px rgba(30,58,95,.18); }
+    .hm-lvl-0 { background: #F7F6F2; color: #A1A1AA; cursor: default; }
+    .hm-lvl-1 { background: #EAF2FA; color: #1E3A5F; }
+    .hm-lvl-2 { background: #C8DDF1; color: #16304F; font-weight: 600; }
+    .hm-lvl-3 { background: #1E3A5F; color: #FFFFFF; font-weight: 700; }
+    .hm-lvl-fig { background: #FEF3C7; color: #92400E; font-weight: 600; }
+    .hm-sub { font-size: 10.5px; opacity: .82; font-family: var(--font-mono); }
+
+    .hm-legend {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      font-size: 11.5px;
+      color: var(--ink-3);
+      flex-wrap: wrap;
+    }
+    .hm-dot { width: 12px; height: 12px; border-radius: 3px; display: inline-block; vertical-align: -2px; margin-right: 4px; }
+
+    .p2-detail {
+      background: var(--bg-rail);
+      border-left: 1px solid var(--line);
+      overflow-y: auto;
+      padding: 16px 18px 28px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+    .detail-card {
+      background: var(--bg-paper);
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      padding: 12px 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .detail-diff-p {
+      font-size: 13.5px;
+      line-height: 1.75;
+      color: var(--ink);
+      background: #FCFBF9;
+      border: 1px solid var(--line);
+      border-radius: 6px;
+      padding: 10px 12px;
+    }
+
+    /* =========================================================================
+       PLAN 3: Retire Timeline -> Arbitrary Compare + "Which Version Changed It?"
+       ========================================================================= */
+    .p3-wrap {
+      flex: 1;
+      overflow-y: auto;
+      padding: 20px clamp(18px, 4vw, 56px) 44px;
+      background: var(--bg-app);
+      display: flex;
+      flex-direction: column;
+      gap: 18px;
+    }
+    .p3-panel {
+      background: var(--bg-paper);
+      border: 1px solid var(--line);
+      border-radius: 10px;
+      padding: 16px 20px;
+      max-width: 1040px;
+      width: 100%;
+      margin: 0 auto;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+    .p3-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+    .p3-head h3 { margin: 0; font-size: 15px; }
+    .p3-picker {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+    .p3-select {
+      height: 34px;
+      border: 1px solid var(--line-strong);
+      border-radius: 6px;
+      background: var(--bg-rail);
+      padding: 0 10px;
+      font-size: 13px;
+      font-weight: 600;
+    }
+    .p3-search-row {
+      display: flex;
+      gap: 8px;
+      align-items: center;
+      flex-wrap: wrap;
+    }
+    .p3-input {
+      flex: 1;
+      min-width: 220px;
+      height: 36px;
+      border: 1.5px solid var(--line-strong);
+      border-radius: 7px;
+      padding: 0 12px;
+      font-size: 13.5px;
+      background: var(--bg-rail);
+    }
+    .p3-input:focus { outline: none; border-color: var(--accent); background: #FFFFFF; }
+    .p3-hit {
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      padding: 11px 13px;
+      background: #FCFBF9;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+    .p3-hit-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      font-size: 12px;
+    }
+
+    /* =========================================================================
+       LEGACY CONTRAST (mirrors user's screenshot pain)
+       ========================================================================= */
+    .leg-wrap {
+      flex: 1;
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) 320px;
+      min-height: 0;
+      overflow: hidden;
+    }
+    .leg-main {
+      overflow-y: auto;
+      background: var(--bg-paper);
+      padding: 14px 24px 36px;
+    }
+    .leg-row {
+      display: grid;
+      grid-template-columns: 54px 92px minmax(0, 1fr);
+      gap: 12px;
+      padding: 12px 0;
+      border-bottom: 1px solid var(--line);
+      align-items: start;
+    }
+    .leg-ver { font-family: var(--font-mono); font-weight: 700; font-size: 12.5px; color: var(--ink-2); }
+    .leg-date { font-size: 12px; color: var(--ink-3); }
+    .leg-title { font-weight: 700; font-size: 13.5px; color: var(--ink); margin-bottom: 3px; }
+    .leg-desc { font-size: 12.5px; color: var(--ink-2); margin-bottom: 4px; }
+    .leg-nocmp { font-size: 11.5px; color: #A1A1AA; }
+    .leg-side {
+      background: var(--bg-rail);
+      border-left: 1px solid var(--line);
+      padding: 16px;
+      overflow-y: auto;
+      font-size: 12.5px;
+      color: var(--ink-2);
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+    .leg-banner {
+      background: #FFF7ED;
+      border: 1px dashed #FDBA74;
+      color: #9A3412;
+      border-radius: 6px;
+      padding: 8px 10px;
+      font-size: 12px;
+      margin-bottom: 8px;
+    }
+
+    @media (max-width: 1020px) {
+      .p2-wrap { grid-template-columns: 1fr; }
+      .p2-detail { border-left: 0; border-top: 1px solid var(--line); max-height: 280px; }
+      .leg-wrap { grid-template-columns: 1fr; }
+      .leg-side { display: none; }
+    }
+  </style>
+</head>
+<body>
+  <!-- Prototype top switcher -->
+  <div class="proto-bar">
+    <div class="proto-left">
+      <strong>多轮迭代 / 历代脉络 · 方案对比原型</strong>
+      <span class="proto-badge">虚构示例 · 青岚河砂岩研究 (49版)</span>
+    </div>
+    <div class="proto-seg" id="plan-seg">
+      <button type="button" data-plan="1" class="is-active">方案 1 · 收进文稿审阅（里程碑抽屉）</button>
+      <button type="button" data-plan="2">方案 2 · 章节×阶段热力矩阵</button>
+      <button type="button" data-plan="3">方案 3 · 任意两版对比 + 按词反查</button>
+      <button type="button" data-plan="legacy">对比：现行版（57条流水账）</button>
+    </div>
+  </div>
+
+  <!-- Simulated workbench topbar (shows how top navigation gets cleaner in Plan 1 / 3) -->
+  <div class="app-topbar" id="app-topbar"></div>
+
+  <!-- Stage container -->
+  <div class="stage-root">
+    <div class="explain-strip" id="explain-strip"></div>
+    <div class="pane-body" id="pane-body"></div>
+  </div>
+
+  <script>
+    // =========================================================================
+    // Fictional dataset (Qinglan River sandstone manuscript, v01 -> v49)
+    // =========================================================================
+    var MILESTONES = [
+      {
+        id: "v49",
+        ver: "v49",
+        date: "2026-12-29",
+        label: "当前投稿定稿",
+        tag: "现行稿",
+        stats: ["改 3 章", "+190 / -140 字", "2 处数值校对"],
+        minorBefore: [
+          { id: "v46", ver: "v46", date: "12-28", title: "润色引言末段衔接，统一 2 处术语" },
+          { id: "v42", ver: "v42", date: "12-28", title: "替换 Fig. 2 纵轴单位 ppm → μg/g" },
+          { id: "v39", ver: "v39", date: "12-28", title: "核对全稿引文年份与三线表表头" }
+        ]
+      },
+      {
+        id: "v37",
+        ver: "v37",
+        date: "2026-12-27",
+        label: "导师批注返修版",
+        tag: "导师意见",
+        stats: ["改 4 章", "+520 / -310 字", "重绘 Fig. 1"],
+        minorBefore: [
+          { id: "v35", ver: "v35", date: "12-26", title: "补写南段样品钙质胶结成因段落" },
+          { id: "v34", ver: "v34", date: "12-25", title: "删去讨论中 2 句过度推断" }
+        ]
+      },
+      {
+        id: "v32",
+        ver: "v32",
+        date: "2026-12-24",
+        label: "盲审意见整改版",
+        tag: "审稿整改",
+        stats: ["重写讨论 §4.2", "+780 / -640 字", "3 处数值更新"],
+        minorBefore: [
+          { id: "v28", ver: "v28", date: "12-22", title: "补齐 6 件补测样品的孔隙度统计" },
+          { id: "v24", ver: "v24", date: "12-20", title: "拆分原合并图件为独立 Fig. 1 与 Fig. 2" }
+        ]
+      },
+      {
+        id: "v20",
+        ver: "v20",
+        date: "2026-12-19",
+        label: "补测数据并入版",
+        tag: "数据更新",
+        stats: ["改结果与表 2", "+1,120 / -210 字"],
+        minorBefore: []
+      },
+      {
+        id: "v01",
+        ver: "v01",
+        date: "2026-12-14",
+        label: "初始完整草稿",
+        tag: "初稿",
+        stats: ["全文初建 · 6,400 字"],
+        minorBefore: []
+      }
+    ];
+
+    var DIFF_PAIRS = {
+      "v37->v49": {
+        summary: "改 3 个章节 · +190 / -140 字 · 2 处数值收敛 · Fig. 2 单位统一",
+        sections: [
+          {
+            heading: "4.2 不同河段砂岩的铀含量差异",
+            html: '北段砂岩样品的铀含量为 3.1～8.4 μg/g，均值为 5.6 μg/g（表 2）。<del>北段样品的铀含量明显高于南段，二者分界清晰。</del><ins>北段样品的铀含量均值高于南段（4.3 μg/g），但两组取值区间存在明显重叠（图 2）。</ins>这一分布特征与孔隙连通性差异相对应。'
+          },
+          {
+            heading: "5 结论",
+            html: '（2）青岚河北段粒间溶孔发育程度高于南段，<del>是控制铀矿化富集的唯一主导因素</del><ins>为后期流体运移提供了更有利的储集空间，但局部仍受钙质胶结充填制约</ins>。'
+          }
+        ]
+      },
+      "v32->v49": {
+        summary: "改 5 个章节 · +710 / -450 字 · 重绘 Fig. 1 与 Fig. 2 · 吸收导师 7 项批注",
+        sections: [
+          {
+            heading: "1 引言",
+            html: '前人对青岚盆地砂岩储层的研究多集中在单一露头剖面。<ins>针对盆地北缘不同构造分区内砂岩物性与铀含量耦合关系，仍缺乏基于系统钻孔样品的对比约束。</ins>'
+          },
+          {
+            heading: "4.2 不同河段砂岩的铀含量差异",
+            html: '北段样品铀含量为 <del>3.2～8.1 ppm</del><ins>3.1～8.4 μg/g（均值 5.6 μg/g）</ins>，南段为 <del>2.5～6.0 ppm</del><ins>2.6～6.2 μg/g（均值 4.3 μg/g）</ins>。<ins>两者取值存在重叠，不宜简单划为两个完全独立的高低值区（图 2）。</ins>'
+          }
+        ]
+      },
+      "v20->v49": {
+        summary: "改 6 个章节 · +1,490 / -1,090 字 · 重写讨论 §4.2 · 全套图表定型",
+        sections: [
+          {
+            heading: "3.1 储层微观孔隙特征",
+            html: '扫描电镜观察显示，北段样品粒间溶孔面孔率可达 <del>11.2%</del><ins>12.4%（n=18）</ins>，而南段多见<ins>亮晶方解石</ins>钙质胶结充填（图 3B）。'
+          },
+          {
+            heading: "4.2 不同河段砂岩的铀含量差异",
+            html: '<del>初步统计显示北段富集程度高，推测与物源区直接相关。</del><ins>综合 34 件钻孔样品分析，北段铀含量均值虽高于南段（5.6 vs 4.3 μg/g），但分布区间重叠，反映构造稳定度与后期胶结改造的共同约束。</ins>'
+          }
+        ]
+      },
+      "v01->v49": {
+        summary: "全稿重写幅度 68% · +2,610 / -1,300 字 · 从初稿演进至投稿定稿",
+        sections: [
+          {
+            heading: "摘要",
+            html: '<del>本文初步探讨了青岚河砂岩的岩相与铀含量特征，认为北段成矿条件更好。</del><ins>基于青岚河盆地 4 口钻孔 34 件砂岩样品的地球化学与显微孔隙分析，本文量化了北段构造稳定区与南段活动区的铀含量分布差异（均值 5.6 与 4.3 μg/g，取值存在重叠）及其储层胶结控制机制。</ins>'
+          }
+        ]
+      }
+    };
+
+    // Heatmap matrix data for Plan 2
+    var HM_COLS = [
+      { id: "c1", label: "v01 → v20", sub: "补测数据" },
+      { id: "c2", label: "v20 → v32", sub: "盲审整改" },
+      { id: "c3", label: "v32 → v37", sub: "导师意见" },
+      { id: "c4", label: "v37 → v49", sub: "投稿定稿" }
+    ];
+    var HM_ROWS = [
+      {
+        sec: "摘要",
+        cells: [
+          { lvl: 1, main: "微调", sub: "+60/-20", why: "补入 34 件样品总数与研究区钻孔数。", diff: "基于青岚河盆地 <del>18</del><ins>34</ins> 件砂岩样品分析…" },
+          { lvl: 2, main: "较大幅", sub: "+140/-110", why: "按盲审要求补入南北段均值与重叠区间定量表述。", diff: "北段铀含量<del>显著偏高</del><ins>均值 5.6 μg/g，高于南段 4.3 μg/g 但区间重叠</ins>。" },
+          { lvl: 1, main: "精炼", sub: "+30/-50", why: "按导师意见压缩方法套话，突出结论句。", diff: "<del>本文综合运用了多种现代测试手段，</del>系统对比了…" },
+          { lvl: 0, main: "未动", sub: "—", why: "", diff: "" }
+        ]
+      },
+      {
+        sec: "1 引言",
+        cells: [
+          { lvl: 0, main: "未动", sub: "—", why: "", diff: "" },
+          { lvl: 2, main: "补文献", sub: "+310/-90", why: "补齐近 3 年区域古气候与砂岩成矿对照文献 8 篇。", diff: "已有研究多关注单一露头，<ins>对不同构造带钻孔对比约束仍不足（Zhang et al., 2022）</ins>。" },
+          { lvl: 2, main: "拔高扣题", sub: "+240/-120", why: "响应导师意见，收紧科学问题提出方式。", diff: "因此，本文聚焦<del>样品常规特征描述</del><ins>构造分带对孔隙胶结与铀分布的差异控制</ins>。" },
+          { lvl: 1, main: "润色", sub: "+40/-35", why: "顺畅末段研究目的衔接。", diff: "为<del>下一步找矿工作提供参考</del><ins>盆地北缘砂岩型储层评价提供依据</ins>。" }
+        ]
+      },
+      {
+        sec: "2 样品与方法",
+        cells: [
+          { lvl: 3, main: "大改", sub: "+520/-80", why: "补入新送测的 16 件钻孔样品信息与测试精度。", diff: "本次共采集钻孔砂岩样品 <del>18</del><ins>34</ins> 件，ICP-MS 检测相对标准偏差优于 <ins>5%</ins>。" },
+          { lvl: 1, main: "补参数", sub: "+80/-10", why: "补齐盲审要求交代的标样编号与检出限。", diff: "采用国家标准物质 <ins>GBW07105</ins> 监控分析质量。" },
+          { lvl: 0, main: "未动", sub: "—", why: "", diff: "" },
+          { lvl: 0, main: "未动", sub: "—", why: "", diff: "" }
+        ]
+      },
+      {
+        sec: "3 结果与表 2",
+        cells: [
+          { lvl: 3, main: "更新数据", sub: "+540/-110", why: "并入 34 件清洗后实测数据，重算表 2 均值与范围。", diff: "北段面孔率均值由 <del>11.2%</del><ins>12.4%</ins> 更新，表 2 同步重排。" },
+          { lvl: 1, main: "改单位", sub: "ppm→μg/g", why: "统一全稿与表 2 含量单位为 μg/g。", diff: "铀含量单位统一由 <del>ppm</del><ins>μg/g</ins> 表示。" },
+          { lvl: 0, main: "未动", sub: "—", why: "", diff: "" },
+          { lvl: 1, main: "核对", sub: "2处校对", why: "核对正文引用数字与表 2 完全一致。", diff: "南段均值校对为 <ins>4.3 μg/g</ins>（与表 2 闭合）。" }
+        ]
+      },
+      {
+        sec: "4 讨论",
+        cells: [
+          { lvl: 0, main: "未动", sub: "—", why: "", diff: "" },
+          { lvl: 3, main: "重写 §4.2", sub: "+780/-640", why: "回应盲审核心质疑：删去单一物源强推论，改写为构造+胶结双控讨论。", diff: "<del>北段高含量完全由物源决定。</del><ins>北段与南段取值存在重叠，表明构造稳定度与钙质胶结改造共同控制了富集差异。</ins>" },
+          { lvl: 2, main: "去绝对化", sub: "+210/-150", why: "响应导师批注，压平过满语气并补强重叠区解释。", diff: "<del>两组分界清晰</del><ins>均值存在差异但取值区间重叠（3.1–6.2 μg/g）</ins>。" },
+          { lvl: 1, main: "精简", sub: "+90/-70", why: "压缩重复论述，收紧与图 2 的呼应。", diff: "如<ins>图 2 阴影带</ins>所示，两段样品在 3.1–6.2 μg/g 区间重叠。" }
+        ]
+      },
+      {
+        sec: "5 结论",
+        cells: [
+          { lvl: 0, main: "未动", sub: "—", why: "", diff: "" },
+          { lvl: 1, main: "同步数值", sub: "+70/-50", why: "同步结论中的均值范围。", diff: "北段均值 <del>5.4</del><ins>5.6</ins> μg/g，南段 <del>4.1</del><ins>4.3</ins> μg/g。" },
+          { lvl: 1, main: "去防御", sub: "+60/-40", why: "去掉“唯一主导因素”等绝对化措辞。", diff: "<del>是唯一主导因素</del><ins>提供了更有利的储集空间，但局部受胶结制约</ins>。" },
+          { lvl: 1, main: "定稿润色", sub: "+60/-35", why: "按期刊格式收敛为 3 条简明结论。", diff: "合并原第 3、4 条为综合成因结论。" }
+        ]
+      },
+      {
+        sec: "图件 (Fig. 1–3)",
+        cells: [
+          { lvl: 0, main: "未动", sub: "—", why: "", diff: "" },
+          { lvl: 4, main: "拆分重绘", sub: "Fig. 1–2", why: "将原合并图拆分为独立区域地质图与箱线对比图。", diff: "原组合图拆分为 <ins>Fig. 1（地质与钻孔）</ins>与 <ins>Fig. 2（铀含量箱线图）</ins>。" },
+          { lvl: 4, main: "补比例尺", sub: "Fig. 1", why: "补齐 Fig. 1 指北针、比例尺并加深断裂带颜色。", diff: "Fig. 1 断裂带由浅红改为正红加粗，补全 100 km 比例尺。" },
+          { lvl: 4, main: "统一规范", sub: "Fig. 1–2", why: "Fig. 1 放大 A/B 标识；Fig. 2 纵轴改 μg/g 并加重叠区阴影。", diff: "Fig. 2 纵轴 <del>ppm</del><ins>μg/g</ins>，补标均值与重叠区间。" }
+        ]
+      }
+    ];
+
+    // Reverse lookup index for Plan 3 ("Which version changed X?")
+    var SEARCH_HISTORY = [
+      {
+        ver: "v37 → v49",
+        date: "2026-12-29",
+        sec: "§4.2 含量差异",
+        keywords: ["均值", "5.6", "4.3", "重叠", "图 2", "fig. 2", "分界"],
+        reason: "响应导师批注：去掉“分界清晰”，改为均值高于南段且区间重叠。",
+        diff: '<del>北段样品的铀含量明显高于南段，二者分界清晰。</del><ins>北段样品的铀含量均值高于南段（5.6 vs 4.3 μg/g），但两组取值区间存在明显重叠（图 2）。</ins>'
+      },
+      {
+        ver: "v20 → v32",
+        date: "2026-12-24",
+        sec: "§3 结果 / §4.2 含量差异",
+        keywords: ["ppm", "μg/g", "单位", "5.6", "4.3", "表 2"],
+        reason: "吸收盲审意见：全稿与 Fig. 2 单位由 ppm 统一为 μg/g，同步更新均值。",
+        diff: '北段样品铀含量为 <del>3.2～8.1 ppm</del><ins>3.1～8.4 μg/g（均值 5.6 μg/g）</ins>，南段均值为 <ins>4.3 μg/g</ins>（表 2）。'
+      },
+      {
+        ver: "v32 → v37",
+        date: "2026-12-27",
+        sec: "§5 结论 / §3.1 微观特征",
+        keywords: ["钙质胶结", "唯一", "主导", "结论", "孔隙", "fig. 3"],
+        reason: "去绝对化口径：明确局部仍受钙质胶结充填制约。",
+        diff: '北段粒间溶孔发育，<del>是控制铀矿化富集的唯一主导因素</del><ins>为后期流体运移提供储集空间，但局部仍受钙质胶结充填制约（图 3B）</ins>。'
+      },
+      {
+        ver: "v01 → v20",
+        date: "2026-12-19",
+        sec: "§2 样品与方法",
+        keywords: ["34", "18", "样品", "面孔率", "12.4%", "钻孔"],
+        reason: "并入补测 16 件钻孔样品，样本总数由 18 件增至 34 件。",
+        diff: '本次共采集钻孔砂岩样品 <del>18</del><ins>34</ins> 件，北段粒间溶孔面孔率均值更新为 <del>11.2%</del><ins>12.4%</ins>。'
+      }
+    ];
+
+    // Legacy noisy rows (mirrors user screenshot)
+    var LEGACY_ROWS = [
+      { ver: "v1", date: "2026-12-15", tag: "结构精简", title: "QL-01 定制 XRD 选样、送测与数据处理方案 v01", desc: "给出 6 件精简版 / 9 件增强版具体选样表、全岩+<2 μm 黏土三态送测参数与质量平衡校验流程" },
+      { ver: "v1", date: "2026-12-15", tag: "引文与投稿", title: "四专题中英文文献精选与下载清单 v01", desc: "经 Crossref 与期刊官方题录核验的 32 篇核心文献（英文 20 + 中文 12），分 4 专题标注优先级与论点映射" },
+      { ver: "—", date: "2026-12-22", tag: "图件重绘", title: "出版级矢量图件 图1–图3 与可复现绘图脚本", desc: "图 1（区域地质与钻孔位置）与图 2（铀含量箱线图）基于自有源文件拆图重制并通过视觉复检" },
+      { ver: "v37", date: "2026-12-28", tag: "导师意见", title: "导师针对 v37 Word 投稿稿批注汇总与拆解", desc: "逐字转录导师在 v37 稿第 1 页摘要下方的高亮批注，拆解为格式、正文置表、图件与讨论拔高 7 项要点" },
+      { ver: "v37", date: "2026-12-27", tag: "引文与投稿", title: "示例期刊投稿格式 Word 成稿 v37（双层表头三线表终版）", desc: "基于 manuscript_v37.md 导出（18 页 A4 + 2 页附表），正文表 1 与附表均为标准三线表，0 占位符" },
+      { ver: "v38", date: "2026-12-28", tag: "图件重绘", title: "v38 区域古气候与地质新版图件与统一脚本", desc: "严格遵循期刊大写无括号角标与纯黑规范，全套图件经两轮独立只读视觉质检全部 PASS" },
+      { ver: "v39", date: "2026-12-28", tag: "图件重绘", title: "v39 全套矢量图件与统一脚本（含归档清理）", desc: "完整保留 v37 原图 2，图 1 放大 A/B 标号，清理旧版临时目录与脚本日志" }
+    ];
+
+    // =========================================================================
+    // Interactive state
+    // =========================================================================
+    var state = {
+      plan: "1",               // "1" | "2" | "3" | "legacy"
+      p1DrawerOpen: true,
+      p1SelectedBase: "v37",
+      p1ExpandedGaps: {},      // { v49: true, ... }
+      p2SelRow: 4,             // default: 4 讨论
+      p2SelCol: 1,             // default: v20 -> v32
+      p3From: "v37",
+      p3To: "v49",
+      p3Query: "均值"
+    };
+
+    function esc(s) {
+      return String(s || "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+    }
+
+    function getDiffData(baseVer) {
+      var key = baseVer + "->v49";
+      if (DIFF_PAIRS[key]) return DIFF_PAIRS[key];
+      if (baseVer === "v46" || baseVer === "v42" || baseVer === "v39") return DIFF_PAIRS["v37->v49"];
+      if (baseVer === "v35" || baseVer === "v34") return DIFF_PAIRS["v32->v49"];
+      if (baseVer === "v28" || baseVer === "v24") return DIFF_PAIRS["v20->v49"];
+      return DIFF_PAIRS["v37->v49"];
+    }
+
+    function renderTopbar() {
+      var navEl = document.getElementById("app-topbar");
+      var hideTimeline = state.plan === "1" || state.plan === "3";
+      var activeName = state.plan === "1" ? "review" : (state.plan === "3" ? "search" : "timeline");
+
+      var tabs = [
+        { id: "overview", lbl: "项目总览" },
+        { id: "review", lbl: "文稿审阅" },
+        { id: "research", lbl: "研究与论证" },
+        { id: "figures", lbl: "图件演进", cnt: "3" }
+      ];
+      if (!hideTimeline) {
+        tabs.push({ id: "timeline", lbl: state.plan === "2" ? "演进热力图" : "历代脉络", cnt: state.plan === "legacy" ? "57" : "5阶" });
+      }
+      if (state.plan === "3") {
+        tabs.push({ id: "search", lbl: "版本回溯" });
+      }
+      tabs.push({ id: "files", lbl: "文件与归档" });
+      tabs.push({ id: "venue", lbl: "期刊格式" });
+
+      navEl.innerHTML =
+        '<div class="app-brand"><strong>青岚河砂岩研究</strong><span class="app-ver">v49</span><span class="app-venue">《示例地学期刊》</span></div>' +
+        '<div class="app-nav">' +
+          tabs.map(function (t) {
+            return '<span class="nav-item' + (t.id === activeName ? " is-active" : "") + '">' +
+              esc(t.lbl) + (t.cnt ? '<span class="nav-cnt">' + esc(t.cnt) + "</span>" : "") +
+            "</span>";
+          }).join("") +
+        "</div>" +
+        (state.plan === "1"
+          ? '<span class="nav-removed-hint">顶栏已撤掉「历代脉络 57」，收进正文版本号旁</span>'
+          : '<span class="pill">批注 12</span>');
+    }
+
+    function renderExplain() {
+      var map = {
+        "1": '<span><strong>方案 1（Google Docs / Overleaf 路线）：</strong>把「历代脉络 57」从顶栏撤掉，收进「文稿审阅」版本号旁的历史抽屉。只列<strong>可对比的稿件</strong>，默认折叠成 <strong>5 个大里程碑</strong>，中间小版本按需展开。</span>',
+        "2": '<span><strong>方案 2（可视化热力矩阵）：</strong>彻底砍掉 57 行文字瀑布，改用<strong>「章节 × 阶段」改动热力图</strong>。3 秒扫完哪轮改了哪章，点任意彩色格子在右侧直接看前后句 diff。</span>',
+        "3": '<span><strong>方案 3（彻底去编年史）：</strong>不主动展示时间线，只保留<strong>「任意两版直选对比」+「哪一版改过它？」反查搜索</strong>，平时零负担，想找回旧句或查某数哪版改的 2 秒定位。</span>',
+        "legacy": '<span><strong>现行版（旧）：</strong>把 <code>INDEX.md</code> 57 行项目杂物原样平铺，一屏全是“暂无可用文稿对比”，且右侧堆着静态说明与长串英文日志。</span>'
+      };
+      document.getElementById("explain-strip").innerHTML = map[state.plan];
+    }
+
+    function renderPlan1(body) {
+      var diff = getDiffData(state.p1SelectedBase);
+      var drawerRows = MILESTONES.map(function (m) {
+        var isCurr = m.id === "v49";
+        var isSel = !isCurr && state.p1SelectedBase === m.id;
+        var card =
+          '<button type="button" class="ms-card' + (isSel ? " is-selected" : "") + '" ' +
+            (isCurr ? 'disabled style="cursor:default;background:#F5F9FD;border-color:#BDD0E3"' : ('data-p1-ver="' + m.id + '"')) + ">" +
+            '<div class="ms-card-top"><span class="ms-ver">' + esc(m.ver) + '</span><span class="pill ' + (isCurr ? "pill--blue" : "") + '">' + esc(m.tag) + '</span><span class="ms-date">' + esc(m.date) + "</span></div>" +
+            '<div class="ms-title">' + esc(m.label) + "</div>" +
+            '<div class="ms-stats">' + m.stats.map(function (s) { return '<span class="pill pill--mono">' + esc(s) + "</span>"; }).join("") + "</div>" +
+          "</button>";
+
+        var gapHtml = "";
+        if (m.minorBefore && m.minorBefore.length) {
+          var expanded = !!state.p1ExpandedGaps[m.id];
+          gapHtml =
+            '<button type="button" class="ms-fold-btn" data-p1-gap="' + m.id + '">' +
+              (expanded ? "收起中间 " + m.minorBefore.length + " 次细碎修订 ▴" : "展开中间 " + m.minorBefore.length + " 次细碎修订 ▾") +
+            "</button>";
+          if (expanded) {
+            gapHtml +=
+              '<div class="ms-minor-list">' +
+                m.minorBefore.map(function (mn) {
+                  var msel = state.p1SelectedBase === mn.id ? " is-selected" : "";
+                  return '<button type="button" class="ms-minor-row' + msel + '" data-p1-ver="' + mn.id + '"><span><strong>' + esc(mn.ver) + "</strong> " + esc(mn.title) + '</span><span style="color:var(--ink-3)">' + esc(mn.date) + "</span></button>";
+                }).join("") +
+              "</div>";
+          }
+        }
+        return card + gapHtml;
+      }).join("");
+
+      body.innerHTML =
+        '<div class="p1-wrap">' +
+          '<aside class="p1-drawer' + (state.p1DrawerOpen ? "" : " is-closed") + '">' +
+            '<div class="p1-drawer-head"><strong>文稿里程碑快照</strong><span class="pill pill--ok">已过滤 39 条非稿杂项</span></div>' +
+            '<div class="p1-drawer-scroll">' + drawerRows + "</div>" +
+          "</aside>" +
+          '<section class="p1-reader">' +
+            '<div class="p1-reader-bar">' +
+              '<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">' +
+                '<button type="button" class="btn-sm' + (state.p1DrawerOpen ? " is-on" : "") + '" id="p1-toggle-drawer">' +
+                  (state.p1DrawerOpen ? "收起历史快照 ◂" : "历史快照 (5 里程碑) ▾") +
+                "</button>" +
+                '<span class="pill pill--blue">当前对比：' + esc(state.p1SelectedBase) + " → v49</span>" +
+              "</div>" +
+              '<span style="font-size:12px;color:var(--ink-3)">点左侧任意里程碑，右侧正文原地刷新差异</span>' +
+            "</div>" +
+            '<div class="p1-paper">' +
+              '<div class="diff-summary-bar"><strong>' + esc(state.p1SelectedBase + " → v49 实质改动") + '：</strong><span>' + esc(diff.summary) + "</span></div>" +
+              diff.sections.map(function (sec) {
+                return "<h2>" + esc(sec.heading) + "</h2><p>" + sec.html + "</p>";
+              }).join("") +
+            "</div>" +
+          "</section>" +
+        "</div>";
+    }
+
+    function renderPlan2(body) {
+      var headRow = '<tr><th>论文章节</th>' + HM_COLS.map(function (c) {
+        return "<th><div>" + esc(c.label) + '</div><div style="font-weight:400;font-size:11px;color:var(--ink-3)">' + esc(c.sub) + "</div></th>";
+      }).join("") + "</tr>";
+
+      var rowsHtml = HM_ROWS.map(function (r, ri) {
+        return "<tr><td class=\"hm-sec-cell\">" + esc(r.sec) + "</td>" +
+          r.cells.map(function (cell, ci) {
+            var cls = cell.lvl === 4 ? "hm-lvl-fig" : ("hm-lvl-" + cell.lvl);
+            var sel = ri === state.p2SelRow && ci === state.p2SelCol ? " is-selected" : "";
+            var dis = cell.lvl === 0 ? " disabled" : "";
+            return '<td><button type="button" class="hm-btn ' + cls + sel + '" data-hm-r="' + ri + '" data-hm-c="' + ci + '"' + dis + ">" +
+              "<span>" + esc(cell.main) + '</span><span class="hm-sub">' + esc(cell.sub) + "</span>" +
+            "</button></td>";
+          }).join("") +
+        "</tr>";
+      }).join("");
+
+      var selRow = HM_ROWS[state.p2SelRow] || HM_ROWS[0];
+      var selCol = HM_COLS[state.p2SelCol] || HM_COLS[0];
+      var selCell = selRow.cells[state.p2SelCol];
+
+      body.innerHTML =
+        '<div class="p2-wrap">' +
+          '<div class="p2-main">' +
+            '<div class="stage-chain">' +
+              '<div class="stage-node"><strong>v01</strong><span>初始草稿</span></div><span class="stage-arr">→</span>' +
+              '<div class="stage-node"><strong>v20</strong><span>补测数据 (+16件)</span></div><span class="stage-arr">→</span>' +
+              '<div class="stage-node"><strong>v32</strong><span>盲审整改</span></div><span class="stage-arr">→</span>' +
+              '<div class="stage-node"><strong>v37</strong><span>导师批注</span></div><span class="stage-arr">→</span>' +
+              '<div class="stage-node is-curr"><strong>v49 当前</strong><span>投稿定稿</span></div>' +
+            "</div>" +
+            '<table class="hm-table"><thead>' + headRow + "</thead><tbody>" + rowsHtml + "</tbody></table>" +
+            '<div class="hm-legend">' +
+              '<span><i class="hm-dot" style="background:#F7F6F2;border:1px solid #DDD"></i>未改动</span>' +
+              '<span><i class="hm-dot" style="background:#EAF2FA"></i>局部微调</span>' +
+              '<span><i class="hm-dot" style="background:#C8DDF1"></i>较大幅修改</span>' +
+              '<span><i class="hm-dot" style="background:#1E3A5F"></i>大改 / 重写</span>' +
+              '<span><i class="hm-dot" style="background:#FEF3C7;border:1px solid #F3D18A"></i>图件演进</span>' +
+              '<span style="margin-left:auto;color:var(--accent);font-weight:600">点击任意彩色格子，在右侧直接看这一章的前后差异</span>' +
+            "</div>" +
+          "</div>" +
+          '<aside class="p2-detail">' +
+            '<div class="detail-card">' +
+              '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px">' +
+                '<strong style="font-size:14px">' + esc(selRow.sec) + "</strong>" +
+                '<span class="pill pill--blue">' + esc(selCol.label + " · " + selCol.sub) + "</span>" +
+              "</div>" +
+              '<div style="font-size:12.5px;color:var(--ink-2)"><strong>改了什么：</strong>' + esc(selCell.why || "本阶段未改动") + "</div>" +
+              (selCell.diff ? '<div class="detail-diff-p">' + selCell.diff + "</div>" : "") +
+              '<div style="display:flex;justify-content:space-between;align-items:center;font-size:11.5px;color:var(--ink-3)">' +
+                '<span>改动量：' + esc(selCell.sub) + "</span>" +
+                '<button type="button" class="btn-sm" onclick="alert(\'正式版里点此直接跳到文稿审阅中这两版的这一章\')">在正文中打开此段差异 ↗</button>' +
+              "</div>" +
+            "</div>" +
+            '<div style="font-size:12px;color:var(--ink-3);line-height:1.6;padding:2px 4px">' +
+              '<strong>对比旧版 57 行流水账的收益：</strong>你一眼就能看出「方法」在 v20 后基本定型、「讨论」在盲审（v20→v32）重写幅度最大、而最后定稿（v37→v49）只收紧了讨论/结论和图件，不用读一长串文字日志。' +
+            "</div>" +
+          "</aside>" +
+        "</div>";
+    }
+
+    function renderPlan3(body) {
+      var diff = getDiffData(state.p3From);
+      var q = state.p3Query.trim().toLowerCase();
+      var hits = SEARCH_HISTORY.filter(function (h) {
+        if (!q) return true;
+        var blob = (h.ver + " " + h.sec + " " + h.reason + " " + h.diff + " " + h.keywords.join(" ")).toLowerCase();
+        return blob.indexOf(q) !== -1;
+      });
+      var opts = MILESTONES.filter(function (m) { return m.id !== "v49"; }).map(function (m) {
+        var sel = state.p3From === m.id ? " selected" : "";
+        return '<option value="' + m.id + '"' + sel + ">" + esc(m.ver + " · " + m.label + " (" + m.date + ")") + "</option>";
+      }).join("");
+
+      body.innerHTML =
+        '<div class="p3-wrap">' +
+          '<div class="p3-panel">' +
+            '<div class="p3-head">' +
+              '<h3>1. “哪一版改过它？”按关键词反查历史</h3>' +
+              '<div style="display:flex;gap:6px;flex-wrap:wrap">' +
+                '<span style="font-size:12px;color:var(--ink-3)">试试点：</span>' +
+                ["均值", "ppm", "钙质胶结", "34", "重叠"].map(function (kw) {
+                  return '<button type="button" class="pill pill--blue" data-p3-kw="' + esc(kw) + '">' + esc(kw) + "</button>";
+                }).join("") +
+              "</div>" +
+            "</div>" +
+            '<div class="p3-search-row">' +
+              '<input type="search" class="p3-input" id="p3-input" value="' + esc(state.p3Query) + '" placeholder="输入曾删掉的句子、数值、术语或图号（如：均值、ppm、钙质胶结）…">' +
+            "</div>" +
+            (hits.length
+              ? hits.map(function (h) {
+                  return (
+                    '<div class="p3-hit">' +
+                      '<div class="p3-hit-head"><span class="pill pill--blue">' + esc(h.ver) + '</span><strong>' + esc(h.sec) + '</strong><span style="margin-left:auto;color:var(--ink-3)">' + esc(h.date) + "</span></div>" +
+                      '<div style="font-size:12.5px;color:var(--ink-2)">' + esc(h.reason) + "</div>" +
+                      '<div class="detail-diff-p" style="margin-top:2px">' + h.diff + "</div>" +
+                    "</div>"
+                  );
+                }).join("")
+              : '<div style="font-size:13px;color:var(--ink-3);padding:10px 0">未在历次实质改动中命中该词。</div>') +
+          "</div>" +
+          '<div class="p3-panel">' +
+            '<div class="p3-head">' +
+              '<h3>2. 任意关键版本直选对比</h3>' +
+              '<div class="p3-picker">' +
+                '<select class="p3-select" id="p3-from">' + opts + "</select>" +
+                '<span>→</span>' +
+                '<span class="pill pill--blue" style="height:34px;padding:0 12px;font-size:13px">v49 · 当前投稿定稿</span>' +
+              "</div>" +
+            "</div>" +
+            '<div class="diff-summary-bar" style="margin:0"><strong>实质变化：</strong><span>' + esc(diff.summary) + "</span></div>" +
+            diff.sections.map(function (s) {
+              return '<div style="padding-top:4px"><div style="font-weight:700;margin-bottom:4px">' + esc(s.heading) + '</div><div class="detail-diff-p">' + s.html + "</div></div>";
+            }).join("") +
+          "</div>" +
+        "</div>";
+    }
+
+    function renderLegacy(body) {
+      body.innerHTML =
+        '<div class="leg-wrap">' +
+          '<div class="leg-main">' +
+            '<div class="leg-banner">这是当前「历代脉络 57」的对照：混入选样方案、文献清单、导出 Word、脚本日志，一屏全写着“暂无可用文稿对比”，很难抓重点。</div>' +
+            LEGACY_ROWS.map(function (r) {
+              return (
+                '<div class="leg-row">' +
+                  '<div class="leg-ver">' + esc(r.ver) + "</div>" +
+                  '<div class="leg-date">' + esc(r.date) + "</div>" +
+                  "<div>" +
+                    '<div class="leg-title">' + esc(r.title) + ' <span class="pill pill--blue">' + esc(r.tag) + "</span></div>" +
+                    '<div class="leg-desc">' + esc(r.desc) + "</div>" +
+                    '<div class="leg-nocmp">暂无可用文稿对比</div>' +
+                  "</div>" +
+                "</div>"
+              );
+            }).join("") +
+          "</div>" +
+          '<aside class="leg-side">' +
+            '<div><strong style="color:var(--ink)">版本与基线说明</strong><p style="margin:6px 0 0;color:var(--ink-3)">当前项目以文本稿件（Markdown / LaTeX）为主。若目录含 Git 历史，默认与未提交改动或上一处实质提交对比；若存在多版稿件文件，可切换上方基线对照。</p></div>' +
+            '<div><strong style="color:var(--ink)">已定口径 (8)</strong><p style="margin:6px 0 0;color:var(--ink-3)">Deleted old schematic genetic model [图7占位]. Split geological map into two standalone double-column plates (170 × 240 mm, 300 DPI)...</p></div>' +
+          "</aside>" +
+        "</div>";
+    }
+
+    function renderAll() {
+      document.querySelectorAll("#plan-seg button").forEach(function (b) {
+        b.classList.toggle("is-active", b.getAttribute("data-plan") === state.plan);
+      });
+      renderTopbar();
+      renderExplain();
+      var body = document.getElementById("pane-body");
+      if (state.plan === "1") renderPlan1(body);
+      else if (state.plan === "2") renderPlan2(body);
+      else if (state.plan === "3") renderPlan3(body);
+      else renderLegacy(body);
+    }
+
+    document.addEventListener("click", function (ev) {
+      var t = ev.target;
+      var pb = t.closest("[data-plan]");
+      if (pb) { state.plan = pb.getAttribute("data-plan"); renderAll(); return; }
+
+      if (t.closest("#p1-toggle-drawer")) { state.p1DrawerOpen = !state.p1DrawerOpen; renderAll(); return; }
+      var p1v = t.closest("[data-p1-ver]");
+      if (p1v) { state.p1SelectedBase = p1v.getAttribute("data-p1-ver"); renderAll(); return; }
+      var p1g = t.closest("[data-p1-gap]");
+      if (p1g) {
+        var gid = p1g.getAttribute("data-p1-gap");
+        state.p1ExpandedGaps[gid] = !state.p1ExpandedGaps[gid];
+        renderAll();
+        return;
+      }
+
+      var hm = t.closest("[data-hm-r]");
+      if (hm && !hm.disabled) {
+        state.p2SelRow = Number(hm.getAttribute("data-hm-r"));
+        state.p2SelCol = Number(hm.getAttribute("data-hm-c"));
+        renderAll();
+        return;
+      }
+
+      var kw = t.closest("[data-p3-kw]");
+      if (kw) {
+        state.p3Query = kw.getAttribute("data-p3-kw") || "";
+        renderAll();
+        return;
+      }
+    });
+
+    document.addEventListener("change", function (ev) {
+      if (ev.target && ev.target.id === "p3-from") {
+        state.p3From = ev.target.value;
+        renderAll();
+      }
+    });
+
+    document.addEventListener("input", function (ev) {
+      if (ev.target && ev.target.id === "p3-input") {
+        state.p3Query = ev.target.value;
+        var pos = ev.target.selectionStart;
+        renderAll();
+        var inp = document.getElementById("p3-input");
+        if (inp) { inp.focus(); inp.setSelectionRange(pos, pos); }
+      }
+    });
+
+    renderAll();
+  </script>
+</body>
+</html>

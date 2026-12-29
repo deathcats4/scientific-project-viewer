@@ -1,0 +1,1808 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>图件演进改造方案对比（方案 A / 方案 B / 现行版）</title>
+  <style>
+    :root {
+      --bg-app: #F6F5F1;
+      --bg-rail: #FAF9F7;
+      --bg-paper: #FFFFFF;
+      --bg-subtle: #F1EFEA;
+      --ink: #18181B;
+      --ink-2: #3F3F46;
+      --ink-3: #64646E;
+      --line: #E5E3DD;
+      --line-strong: #D4D1C8;
+      --accent: #1E3A5F;
+      --accent-soft: #EBF1F7;
+      --amber: #B45309;
+      --amber-bg: #FEF6E4;
+      --amber-line: #EAB308;
+      --ok-bg: #E7F6EC;
+      --ok-ink: #065F46;
+      --del-bg: #FDECEC;
+      --del-ink: #991B1B;
+      --font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+      --font-mono: ui-monospace, SFMono-Regular, "Cascadia Mono", Consolas, Menlo, monospace;
+    }
+
+    *, *::before, *::after { box-sizing: border-box; }
+    html, body {
+      margin: 0;
+      padding: 0;
+      height: 100%;
+      background: var(--bg-app);
+      color: var(--ink);
+      font-family: var(--font-sans);
+      font-size: 13.5px;
+      line-height: 1.55;
+      overflow: hidden;
+    }
+    button, input, textarea, select { font: inherit; color: inherit; }
+    button { cursor: pointer; }
+
+    /* Prototype switcher banner */
+    .proto-bar {
+      height: 48px;
+      background: #172A40;
+      color: #F4F7FA;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 14px;
+      padding: 0 18px;
+      font-size: 13px;
+      border-bottom: 1px solid #0F1D2E;
+      user-select: none;
+    }
+    .proto-title {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      min-width: 0;
+    }
+    .proto-badge {
+      background: rgba(255,255,255,.14);
+      color: #E2ECF5;
+      font-size: 11px;
+      font-weight: 600;
+      padding: 2px 8px;
+      border-radius: 4px;
+      white-space: nowrap;
+    }
+    .proto-seg {
+      display: inline-flex;
+      background: rgba(255,255,255,.1);
+      padding: 3px;
+      border-radius: 7px;
+      gap: 3px;
+      flex-shrink: 0;
+    }
+    .proto-seg button {
+      border: 0;
+      background: transparent;
+      color: #C9D7E6;
+      padding: 5px 12px;
+      border-radius: 5px;
+      font-size: 12.5px;
+      font-weight: 600;
+      transition: background .12s, color .12s;
+      white-space: nowrap;
+    }
+    .proto-seg button:hover { color: #FFFFFF; background: rgba(255,255,255,.08); }
+    .proto-seg button.is-active {
+      background: #FFFFFF;
+      color: #172A40;
+      box-shadow: 0 1px 3px rgba(0,0,0,.22);
+    }
+    .proto-note {
+      font-size: 12px;
+      color: #B7C8D9;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    /* Workbench sub-header (mirrors real app) */
+    .sub-bar {
+      height: 44px;
+      background: var(--bg-rail);
+      border-bottom: 1px solid var(--line);
+      padding: 0 18px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+    .sub-left {
+      display: flex;
+      align-items: baseline;
+      gap: 10px;
+      min-width: 0;
+    }
+    .sub-left strong { font-size: 14.5px; color: var(--ink); }
+    .sub-left span { font-size: 12.5px; color: var(--ink-3); }
+    .sub-right {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 12px;
+      color: var(--ink-3);
+      flex-shrink: 0;
+    }
+    .dot-live {
+      width: 7px; height: 7px; border-radius: 50%; background: #16A34A; display: inline-block;
+    }
+    .pill-btn {
+      border: 1px solid var(--line-strong);
+      background: var(--bg-paper);
+      color: var(--ink-2);
+      border-radius: 6px;
+      padding: 4px 10px;
+      font-size: 12px;
+      font-weight: 500;
+    }
+    .pill-btn:hover { border-color: var(--accent); color: var(--accent); }
+    .pill-btn--dark {
+      background: var(--accent);
+      border-color: var(--accent);
+      color: #FFFFFF;
+      font-weight: 600;
+    }
+    .pill-btn--dark:hover { background: #162D4B; color: #FFFFFF; }
+
+    /* Main 3-pane workspace */
+    .workspace {
+      height: calc(100vh - 92px);
+      display: grid;
+      grid-template-columns: 184px minmax(0, 1fr) 368px;
+      overflow: hidden;
+    }
+    .workspace.is-rail-hidden {
+      grid-template-columns: 184px minmax(0, 1fr) 0px;
+    }
+    .workspace.is-rail-hidden .right-rail { display: none; }
+
+    /* Left figure list */
+    .left-rail {
+      background: var(--bg-rail);
+      border-right: 1px solid var(--line);
+      overflow-y: auto;
+      padding: 12px 10px;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+    .fig-nav-btn {
+      width: 100%;
+      border: 1.5px solid transparent;
+      border-radius: 7px;
+      background: transparent;
+      padding: 7px 8px;
+      display: flex;
+      align-items: center;
+      gap: 9px;
+      text-align: left;
+      transition: background .12s, border-color .12s;
+    }
+    .fig-nav-btn:hover { background: var(--bg-subtle); }
+    .fig-nav-btn.is-active {
+      background: var(--accent-soft);
+      border-color: #BDD0E3;
+    }
+    .fig-mini-thumb {
+      width: 44px;
+      height: 34px;
+      border-radius: 4px;
+      border: 1px solid var(--line);
+      background: #FFFFFF;
+      overflow: hidden;
+      flex-shrink: 0;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .fig-mini-thumb svg { width: 100%; height: 100%; display: block; }
+    .fig-nav-meta { min-width: 0; flex: 1; }
+    .fig-nav-label {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 4px;
+      font-weight: 600;
+      font-size: 13px;
+      color: var(--ink);
+    }
+    .fig-nav-sub {
+      font-size: 11px;
+      color: var(--ink-3);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .mark-cmt {
+      background: var(--amber-bg);
+      color: var(--amber);
+      border: 1px solid #F2D28B;
+      border-radius: 99px;
+      font-size: 10.5px;
+      font-weight: 700;
+      padding: 0 5px;
+      line-height: 1.45;
+    }
+
+    /* Center stage */
+    .stage {
+      min-width: 0;
+      display: flex;
+      flex-direction: column;
+      background: var(--bg-app);
+      overflow: hidden;
+    }
+    .stage-bar {
+      flex: none;
+      background: var(--bg-paper);
+      border-bottom: 1px solid var(--line);
+      padding: 9px 16px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+    .stage-title-wrap {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      min-width: 0;
+    }
+    .stage-name {
+      font-weight: 700;
+      font-size: 13.5px;
+      color: var(--ink);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .stage-meta-inline {
+      font-size: 12px;
+      color: var(--ink-3);
+      font-family: var(--font-mono);
+    }
+    .seg {
+      display: inline-flex;
+      background: var(--bg-subtle);
+      padding: 2px;
+      border-radius: 6px;
+      gap: 2px;
+    }
+    .seg button {
+      border: 0;
+      background: transparent;
+      color: var(--ink-2);
+      padding: 4px 10px;
+      border-radius: 4px;
+      font-size: 12px;
+      font-weight: 500;
+    }
+    .seg button.is-active {
+      background: var(--bg-paper);
+      color: var(--accent);
+      font-weight: 600;
+      box-shadow: 0 1px 2px rgba(0,0,0,.08);
+    }
+
+    /* Version stack strip (new in A & B) */
+    .ver-strip {
+      flex: none;
+      background: #FBFBF9;
+      border-bottom: 1px solid var(--line);
+      padding: 7px 16px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+    .ver-chain {
+      display: flex;
+      align-items: center;
+      gap: 4px;
+      flex-wrap: wrap;
+    }
+    .ver-chain-lbl {
+      font-size: 11.5px;
+      color: var(--ink-3);
+      margin-right: 4px;
+      font-weight: 600;
+    }
+    .ver-pill {
+      border: 1px solid var(--line-strong);
+      background: var(--bg-paper);
+      color: var(--ink-2);
+      border-radius: 99px;
+      padding: 2px 10px;
+      font-size: 12px;
+      font-family: var(--font-mono);
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+    }
+    .ver-pill:hover { border-color: var(--accent); color: var(--accent); }
+    .ver-pill.is-current {
+      background: var(--accent-soft);
+      border-color: #9BB6D1;
+      color: var(--accent);
+      font-weight: 700;
+    }
+    .ver-pill.is-comparing {
+      background: var(--amber-bg);
+      border-color: var(--amber-line);
+      color: var(--amber);
+      font-weight: 700;
+    }
+    .ver-arrow { color: #B4B0A8; font-size: 11px; }
+    .ver-delta-note {
+      font-size: 12px;
+      color: var(--ink-2);
+      background: var(--bg-subtle);
+      padding: 3px 10px;
+      border-radius: 5px;
+      max-width: 520px;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .ver-delta-note strong { color: var(--accent); font-weight: 600; }
+
+    /* Stage canvas */
+    .stage-canvas {
+      flex: 1;
+      min-height: 0;
+      overflow: auto;
+      padding: 18px 22px 24px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: flex-start;
+    }
+    .fig-frame {
+      position: relative;
+      background: var(--bg-paper);
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      box-shadow: 0 2px 10px rgba(20, 32, 48, .05);
+      padding: 14px;
+      width: 100%;
+      max-width: 780px;
+    }
+    .fig-svg-box {
+      position: relative;
+      width: 100%;
+      background: #FFFFFF;
+      border-radius: 4px;
+      overflow: hidden;
+    }
+    .fig-svg-box svg { width: 100%; height: auto; display: block; }
+
+    /* Spatial region highlight overlay */
+    .region-box {
+      position: absolute;
+      border: 2px solid #D97706;
+      background: rgba(245, 158, 11, .14);
+      border-radius: 4px;
+      pointer-events: none;
+      transition: all .15s ease;
+    }
+    .region-box.is-pulse {
+      border-color: #B91C1C;
+      background: rgba(220, 38, 38, .18);
+      box-shadow: 0 0 0 3px rgba(220, 38, 38, .16);
+    }
+    .region-tag {
+      position: absolute;
+      top: -22px;
+      left: -2px;
+      background: #B45309;
+      color: #FFFFFF;
+      font-size: 11px;
+      font-weight: 600;
+      padding: 1px 6px;
+      border-radius: 3px;
+      white-space: nowrap;
+    }
+    .region-box.is-pulse .region-tag { background: #B91C1C; }
+
+    /* Side-by-side compare */
+    .compare-grid {
+      width: 100%;
+      max-width: 980px;
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 14px;
+    }
+    .compare-card {
+      background: var(--bg-paper);
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      overflow: hidden;
+    }
+    .compare-head {
+      padding: 8px 12px;
+      border-bottom: 1px solid var(--line);
+      background: var(--bg-rail);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 12px;
+      color: var(--ink-3);
+    }
+    .cmp-badge {
+      background: var(--amber-bg);
+      color: var(--amber);
+      font-weight: 700;
+      padding: 1px 7px;
+      border-radius: 4px;
+      font-size: 11px;
+    }
+    .cmp-badge--curr {
+      background: var(--accent-soft);
+      color: var(--accent);
+    }
+    .compare-body { padding: 10px; background: #FFFFFF; }
+    .compare-body svg { width: 100%; height: auto; display: block; }
+
+    /* Curtain slider compare */
+    .curtain-wrap {
+      width: 100%;
+      max-width: 780px;
+      background: var(--bg-paper);
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      padding: 14px;
+      box-shadow: 0 2px 10px rgba(20, 32, 48, .05);
+    }
+    .curtain-stage {
+      position: relative;
+      width: 100%;
+      overflow: hidden;
+      border: 1px solid #EEECE6;
+      border-radius: 4px;
+      background: #FFFFFF;
+      cursor: ew-resize;
+      user-select: none;
+      touch-action: none;
+    }
+    .curtain-stage svg { width: 100%; height: auto; display: block; }
+    .curtain-overlay {
+      position: absolute;
+      inset: 0;
+      overflow: hidden;
+    }
+    .curtain-divider {
+      position: absolute;
+      top: 0;
+      bottom: 0;
+      width: 2px;
+      background: var(--accent);
+      pointer-events: none;
+    }
+    .curtain-divider::after {
+      content: "⇄";
+      position: absolute;
+      top: 50%;
+      left: 50%;
+      transform: translate(-50%, -50%);
+      width: 26px;
+      height: 26px;
+      border-radius: 50%;
+      background: var(--accent);
+      color: #FFFFFF;
+      font-size: 12px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      box-shadow: 0 2px 6px rgba(0,0,0,.22);
+    }
+    .curtain-ctrl {
+      margin-top: 10px;
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      font-size: 12px;
+      color: var(--ink-2);
+    }
+    .curtain-ctrl input[type=range] { flex: 1; accent-color: var(--accent); }
+
+    /* Right inspector rail */
+    .right-rail {
+      background: var(--bg-paper);
+      border-left: 1px solid var(--line);
+      display: flex;
+      flex-direction: column;
+      min-height: 0;
+      overflow: hidden;
+    }
+
+    /* Plan A: Top segmented tabs inside right rail */
+    .rail-tabs {
+      flex: none;
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      border-bottom: 1px solid var(--line);
+      background: var(--bg-rail);
+      padding: 6px 10px 0;
+      gap: 4px;
+    }
+    .rail-tab {
+      border: 0;
+      background: transparent;
+      padding: 8px 6px 9px;
+      font-size: 13px;
+      font-weight: 600;
+      color: var(--ink-3);
+      border-bottom: 2px solid transparent;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+    }
+    .rail-tab:hover { color: var(--ink); }
+    .rail-tab.is-active {
+      color: var(--accent);
+      border-bottom-color: var(--accent);
+      background: var(--bg-paper);
+      border-radius: 6px 6px 0 0;
+    }
+    .tab-pill {
+      font-size: 11px;
+      font-weight: 700;
+      background: var(--bg-subtle);
+      color: var(--ink-2);
+      padding: 0 6px;
+      border-radius: 99px;
+    }
+    .rail-tab.is-active .tab-pill {
+      background: var(--accent-soft);
+      color: var(--accent);
+    }
+
+    .rail-scroll {
+      flex: 1;
+      min-height: 0;
+      overflow-y: auto;
+      padding: 14px 16px 26px;
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+    }
+
+    .insp-block { display: flex; flex-direction: column; gap: 10px; }
+    .insp-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+    .insp-title {
+      margin: 0;
+      font-size: 13px;
+      font-weight: 700;
+      color: var(--ink);
+    }
+    .insp-sub { font-size: 11.5px; color: var(--ink-3); }
+
+    /* Compact structured provenance card (Plan A & B) */
+    .spec-card {
+      background: var(--bg-rail);
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      padding: 10px 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 7px;
+    }
+    .spec-card--compact {
+      padding: 9px 11px;
+      gap: 5px;
+    }
+    .kv-row {
+      display: grid;
+      grid-template-columns: 62px minmax(0, 1fr);
+      gap: 8px;
+      align-items: baseline;
+      font-size: 12.5px;
+    }
+    .kv-k {
+      color: var(--ink-3);
+      font-size: 11.5px;
+      font-weight: 600;
+      white-space: nowrap;
+    }
+    .kv-v {
+      color: var(--ink);
+      min-width: 0;
+      word-break: break-word;
+    }
+    .chip-list {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 5px;
+      align-items: center;
+    }
+    .chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      font-size: 11.5px;
+      padding: 1px 7px;
+      border-radius: 4px;
+      border: 1px solid var(--line-strong);
+      background: var(--bg-paper);
+      color: var(--ink-2);
+    }
+    .chip--mono { font-family: var(--font-mono); font-size: 11px; }
+    .chip--ok {
+      background: var(--ok-bg);
+      border-color: #B7E4C7;
+      color: var(--ok-ink);
+      font-weight: 600;
+    }
+    .chip--warn {
+      background: var(--amber-bg);
+      border-color: #F3D18A;
+      color: var(--amber);
+      font-weight: 600;
+    }
+    .chip--link {
+      border-color: #BDD0E3;
+      background: var(--accent-soft);
+      color: var(--accent);
+      font-weight: 600;
+    }
+    .chip--link:hover { background: #DCE7F2; }
+
+    /* Caption box */
+    .caption-box {
+      background: var(--bg-paper);
+      border: 1px solid var(--line);
+      border-radius: 6px;
+      padding: 8px 10px;
+      font-size: 12px;
+      color: var(--ink-2);
+      line-height: 1.55;
+    }
+    .caption-clamped {
+      display: -webkit-box;
+      -webkit-line-clamp: 2;
+      -webkit-box-orient: vertical;
+      overflow: hidden;
+    }
+    .text-btn {
+      border: 0;
+      background: transparent;
+      color: var(--accent);
+      font-size: 11.5px;
+      font-weight: 600;
+      padding: 2px 0;
+      margin-top: 3px;
+    }
+    .text-btn:hover { text-decoration: underline; }
+
+    /* Inline excerpt preview popover */
+    .cite-preview {
+      background: #F4F7FA;
+      border: 1px solid #C6D7E8;
+      border-radius: 6px;
+      padding: 8px 10px;
+      font-size: 12px;
+      color: var(--ink-2);
+      line-height: 1.55;
+    }
+    .cite-preview-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 11.5px;
+      font-weight: 700;
+      color: var(--accent);
+      margin-bottom: 4px;
+    }
+
+    /* Compact one-line evolution summary items */
+    .evo-compact-list {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+    .evo-row {
+      width: 100%;
+      text-align: left;
+      border: 1px solid var(--line);
+      background: var(--bg-paper);
+      border-radius: 6px;
+      padding: 7px 9px;
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+      transition: border-color .12s, background .12s;
+    }
+    .evo-row:hover {
+      border-color: #9BB6D1;
+      background: #F8FBFE;
+    }
+    .evo-row-top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+      font-size: 11.5px;
+    }
+    .evo-ver {
+      font-family: var(--font-mono);
+      font-weight: 700;
+      color: var(--accent);
+    }
+    .evo-date { color: var(--ink-3); font-size: 11px; }
+    .evo-one-line {
+      font-size: 12px;
+      color: var(--ink-2);
+      line-height: 1.45;
+    }
+
+    /* Collapsible details box */
+    details.fold-box {
+      border: 1px solid var(--line);
+      border-radius: 7px;
+      background: var(--bg-rail);
+      padding: 7px 10px;
+    }
+    details.fold-box summary {
+      cursor: pointer;
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--ink-2);
+      user-select: none;
+      list-style: none;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+    details.fold-box summary::-webkit-details-marker { display: none; }
+    details.fold-box summary::after {
+      content: "展开 ▾";
+      font-size: 11px;
+      color: var(--ink-3);
+      font-weight: 500;
+    }
+    details.fold-box[open] summary::after { content: "收起 ▴"; }
+    details.fold-box[open] summary { margin-bottom: 8px; }
+
+    /* Comment composer & cards */
+    .composer {
+      border: 1px solid var(--line-strong);
+      border-radius: 8px;
+      background: var(--bg-rail);
+      padding: 9px;
+      display: flex;
+      flex-direction: column;
+      gap: 7px;
+    }
+    .composer-tools {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+    }
+    .btn-xs {
+      border: 1px solid var(--line-strong);
+      background: var(--bg-paper);
+      color: var(--ink-2);
+      border-radius: 5px;
+      padding: 2px 8px;
+      font-size: 11.5px;
+      font-weight: 600;
+    }
+    .btn-xs:hover { border-color: var(--accent); color: var(--accent); }
+    .btn-xs.is-on {
+      background: var(--amber-bg);
+      border-color: var(--amber-line);
+      color: var(--amber);
+    }
+    .composer textarea {
+      width: 100%;
+      min-height: 62px;
+      resize: vertical;
+      border: 1px solid var(--line);
+      border-radius: 5px;
+      background: var(--bg-paper);
+      padding: 7px 9px;
+      font-size: 12.5px;
+      outline: none;
+    }
+    .composer textarea:focus { border-color: var(--accent); }
+    .composer-foot {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 11.5px;
+      color: var(--ink-3);
+    }
+    .btn-primary {
+      border: 0;
+      background: var(--accent);
+      color: #FFFFFF;
+      border-radius: 5px;
+      padding: 4px 12px;
+      font-size: 12px;
+      font-weight: 600;
+    }
+    .btn-primary:hover { background: #162D4B; }
+
+    .cmt-card {
+      border: 1px solid var(--line);
+      border-radius: 7px;
+      background: var(--bg-paper);
+      padding: 9px 10px;
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+      transition: border-color .12s, box-shadow .12s;
+    }
+    .cmt-card:hover { border-color: #C7D4E2; }
+    .cmt-card.is-active {
+      border-color: #D97706;
+      box-shadow: 0 0 0 2px rgba(217, 119, 6, .14);
+    }
+    .cmt-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+      font-size: 11.5px;
+    }
+    .cmt-loc {
+      font-weight: 700;
+      color: var(--ink-2);
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+    }
+    .cmt-region-pill {
+      background: var(--amber-bg);
+      color: var(--amber);
+      border: 1px solid #F3D18A;
+      border-radius: 4px;
+      padding: 0 5px;
+      font-size: 10.5px;
+      font-weight: 600;
+    }
+    .cmt-body { font-size: 12.5px; color: var(--ink); line-height: 1.5; }
+    .cmt-receipt {
+      font-size: 11.5px;
+      color: var(--ok-ink);
+      background: var(--ok-bg);
+      border-radius: 4px;
+      padding: 4px 7px;
+    }
+
+    /* Legacy noisy log style (for contrast mode) */
+    .legacy-item {
+      border-bottom: 1px solid #ECEAE4;
+      padding-bottom: 10px;
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      font-size: 12.5px;
+      color: var(--ink-2);
+    }
+    .legacy-meta { display: flex; align-items: center; gap: 7px; font-size: 11.5px; }
+    .legacy-tag {
+      background: var(--ok-bg);
+      color: var(--ok-ink);
+      font-weight: 600;
+      padding: 1px 6px;
+      border-radius: 4px;
+      font-size: 11px;
+    }
+    .legacy-tag--blue { background: var(--accent-soft); color: var(--accent); }
+    .legacy-warn-banner {
+      background: #FFF7ED;
+      border: 1px dashed #FDBA74;
+      color: #9A3412;
+      border-radius: 6px;
+      padding: 7px 9px;
+      font-size: 12px;
+      line-height: 1.45;
+    }
+
+    /* Compact helper strip inside Plan A/B explaining difference */
+    .mode-hint {
+      flex: none;
+      background: #F4F7FA;
+      border-top: 1px solid var(--line);
+      padding: 7px 14px;
+      font-size: 11.5px;
+      color: var(--ink-2);
+      line-height: 1.45;
+    }
+    .mode-hint strong { color: var(--accent); }
+
+    @media (max-width: 1020px) {
+      .workspace { grid-template-columns: 150px minmax(0, 1fr) 320px; }
+      .proto-note { display: none; }
+    }
+  </style>
+</head>
+<body>
+  <!-- Top prototype comparison switcher -->
+  <div class="proto-bar">
+    <div class="proto-title">
+      <strong>图件演进 · 布局方案对比原型</strong>
+      <span class="proto-badge">纯虚构示例 · 青岚河砂岩研究</span>
+    </div>
+    <div class="proto-seg" id="plan-seg">
+      <button type="button" data-plan="A" class="is-active">方案 A · 右栏双 Tab（批注 / 图件档案）</button>
+      <button type="button" data-plan="B">方案 B · 单列分层（短来源卡 + 批注 + 折叠）</button>
+      <button type="button" data-plan="legacy">对比：现行版（旧）</button>
+    </div>
+    <span class="proto-note" id="proto-note">当前：方案 A（审图时专注批注，查来源切到「图件档案」）</span>
+  </div>
+
+  <!-- Simulated workbench sub-bar -->
+  <div class="sub-bar">
+    <div class="sub-left">
+      <strong>图件演进</strong>
+      <span id="sub-desc">同图版本栈视觉对比、来源档案与空间框选批注</span>
+    </div>
+    <div class="sub-right">
+      <span>批注已存至磁盘</span>
+      <span class="dot-live"></span>
+      <span>实时</span>
+      <button type="button" class="pill-btn" id="toggle-rail-btn">收起右栏</button>
+      <button type="button" class="pill-btn pill-btn--dark" id="total-cmt-btn">批注 3</button>
+    </div>
+  </div>
+
+  <!-- 3-pane workspace -->
+  <div class="workspace" id="workspace">
+    <aside class="left-rail" id="fig-list-rail"></aside>
+
+    <main class="stage">
+      <div class="stage-bar" id="stage-bar"></div>
+      <div class="ver-strip" id="ver-strip"></div>
+      <div class="stage-canvas" id="stage-canvas"></div>
+    </main>
+
+    <aside class="right-rail" id="right-rail"></aside>
+  </div>
+
+  <script>
+    // =========================================================================
+    // Synthetic SVG figure generators (100% fictional "Qinglan River" dataset)
+    // Visual differences between versions are real so Side-by-Side & Slider work!
+    // =========================================================================
+    function svgGeoMap(ver) {
+      var showScale = ver !== "v12";
+      var bigLabels = ver === "v16";
+      var faultColor = ver === "v12" ? "#D68C8C" : "#C92A2A";
+      var faultW = ver === "v16" ? 2.6 : 1.8;
+      var subFont = bigLabels ? 14 : 11;
+      var boxStroke = bigLabels ? 2.4 : 1.3;
+      return (
+        '<svg viewBox="0 0 680 430" xmlns="http://www.w3.org/2000/svg">' +
+          '<rect width="680" height="430" fill="#FFFFFF"/>' +
+          // Panel A
+          '<rect x="28" y="18" width="624" height="176" fill="#FAFAF8" stroke="#222" stroke-width="1.2"/>' +
+          '<text x="40" y="40" font-size="' + (bigLabels ? 16 : 12) + '" font-weight="700" fill="#18181B">A</text>' +
+          // Background geological basins
+          '<path d="M90,145 Q175,62 320,84 T565,78 L585,155 Q420,175 240,162 Z" fill="#EFECE4" stroke="#999" stroke-dasharray="4,3"/>' +
+          '<path d="M185,104 Q245,86 305,108 L292,132 Q232,138 180,122 Z" fill="#FBF2A6" stroke="#666" stroke-width="1"/>' +
+          // Major fault line
+          '<path d="M115,126 C220,115 360,122 575,92" fill="none" stroke="' + faultColor + '" stroke-width="' + faultW + '"/>' +
+          '<path d="M315,118 C365,134 425,148 530,152" fill="none" stroke="' + faultColor + '" stroke-width="' + (faultW - 0.4) + '"/>' +
+          // Zoom frame Fig 1-B
+          '<rect x="206" y="96" width="66" height="40" fill="none" stroke="#111" stroke-width="' + boxStroke + '"/>' +
+          '<text x="150" y="114" font-size="' + subFont + '" font-weight="' + (bigLabels ? 700 : 400) + '" fill="#18181B">图1-B</text>' +
+          '<line x1="186" y1="110" x2="205" y2="110" stroke="#111" stroke-width="1.2"/>' +
+          '<text x="218" y="120" font-size="11" fill="#3F3F46">青岚盆地</text>' +
+          '<text x="360" y="68" font-size="12" fill="#52525B">北山隆起带</text>' +
+          '<text x="345" y="160" font-size="12" fill="#52525B">南缘沉降带</text>' +
+          (showScale
+            ? '<g transform="translate(568,36)"><line x1="0" y1="30" x2="0" y2="6" stroke="#18181B" stroke-width="1.5"/><polygon points="0,0 -4,9 4,9" fill="#18181B"/><text x="-4" y="-4" font-size="11" font-weight="700">N</text></g>' +
+              '<g transform="translate(462,162)"><rect x="0" y="6" width="38" height="5" fill="#18181B"/><rect x="38" y="6" width="38" height="5" fill="#FFF" stroke="#18181B"/><text x="0" y="2" font-size="10">0</text><text x="66" y="2" font-size="10">100 km</text></g>'
+            : '') +
+          // Panel B
+          '<rect x="28" y="210" width="624" height="162" fill="#FFFFFF" stroke="#222" stroke-width="1.2"/>' +
+          '<text x="40" y="232" font-size="' + (bigLabels ? 16 : 12) + '" font-weight="700" fill="#18181B">B</text>' +
+          // Structural zones
+          '<line x1="252" y1="224" x2="252" y2="355" stroke="#888" stroke-dasharray="4,4"/>' +
+          '<line x1="418" y1="224" x2="418" y2="355" stroke="#888" stroke-dasharray="4,4"/>' +
+          '<text x="122" y="242" font-size="' + (bigLabels ? 12.5 : 11) + '" fill="#27272A">构造稳定区（北段）</text>' +
+          '<text x="302" y="242" font-size="' + (bigLabels ? 12.5 : 11) + '" fill="#27272A">过渡斜坡带</text>' +
+          '<text x="476" y="242" font-size="' + (bigLabels ? 12.5 : 11) + '" fill="#27272A">构造活动区（南段）</text>' +
+          // River & sampling belt
+          '<path d="M52,324 C165,302 275,332 395,308 C490,290 565,316 632,296" fill="none" stroke="#3B82F6" stroke-width="2.2" opacity="0.7"/>' +
+          '<path d="M56,348 C180,335 320,350 470,328 C540,320 595,332 634,322" fill="none" stroke="' + faultColor + '" stroke-width="' + faultW + '"/>' +
+          // Sampling sites
+          '<rect x="132" y="308" width="10" height="10" fill="#C92A2A" stroke="#18181B"/><text x="126" y="299" font-size="11" font-weight="600">QL-01</text>' +
+          '<rect x="212" y="315" width="10" height="10" fill="#C92A2A" stroke="#18181B"/><text x="206" y="306" font-size="11" font-weight="600">QL-04</text>' +
+          '<rect x="336" y="306" width="10" height="10" fill="#C92A2A" stroke="#18181B"/><text x="330" y="297" font-size="11" font-weight="600">QL-09</text>' +
+          '<rect x="498" y="304" width="10" height="10" fill="#C92A2A" stroke="#18181B"/><text x="492" y="295" font-size="11" font-weight="600">QL-14</text>' +
+          // Legend bar
+          '<rect x="28" y="384" width="624" height="32" fill="#FAF9F7" stroke="#E5E3DD"/>' +
+          '<rect x="48" y="394" width="18" height="11" fill="#FBF2A6" stroke="#666"/><text x="72" y="404" font-size="11.5">砂岩沉积盆地</text>' +
+          '<line x1="176" y1="400" x2="202" y2="400" stroke="' + faultColor + '" stroke-width="' + faultW + '"/><text x="208" y="404" font-size="11.5">主要断裂带</text>' +
+          '<line x1="296" y1="400" x2="322" y2="400" stroke="#3B82F6" stroke-width="2.2"/><text x="328" y="404" font-size="11.5">青岚河水系</text>' +
+          '<rect x="422" y="395" width="10" height="10" fill="#C92A2A" stroke="#18181B"/><text x="438" y="404" font-size="11.5">砂岩取样钻孔</text>' +
+          '<text x="582" y="404" font-size="10.5" fill="#71717A" font-family="monospace">' + ver + '</text>' +
+        '</svg>'
+      );
+    }
+
+    function svgBoxPlot(ver) {
+      var unitFixed = ver === "v15";
+      return (
+        '<svg viewBox="0 0 680 390" xmlns="http://www.w3.org/2000/svg">' +
+          '<rect width="680" height="390" fill="#FFFFFF"/>' +
+          '<line x1="88" y1="44" x2="88" y2="320" stroke="#18181B" stroke-width="1.5"/>' +
+          '<line x1="88" y1="320" x2="620" y2="320" stroke="#18181B" stroke-width="1.5"/>' +
+          '<text x="24" y="185" font-size="13" font-weight="600" fill="#18181B" transform="rotate(-90 24 185)">' +
+            (unitFixed ? '铀含量 (μg/g)' : 'Uranium (ppm)') +
+          '</text>' +
+          // Grid & Y ticks
+          '<line x1="88" y1="265" x2="620" y2="265" stroke="#EEECE6" stroke-dasharray="3,3"/><text x="64" y="269" font-size="11" fill="#52525B">2</text>' +
+          '<line x1="88" y1="210" x2="620" y2="210" stroke="#EEECE6" stroke-dasharray="3,3"/><text x="64" y="214" font-size="11" fill="#52525B">4</text>' +
+          '<line x1="88" y1="155" x2="620" y2="155" stroke="#EEECE6" stroke-dasharray="3,3"/><text x="64" y="159" font-size="11" fill="#52525B">6</text>' +
+          '<line x1="88" y1="100" x2="620" y2="100" stroke="#EEECE6" stroke-dasharray="3,3"/><text x="64" y="104" font-size="11" fill="#52525B">8</text>' +
+          // North group
+          '<line x1="230" y1="88" x2="230" y2="235" stroke="#1E3A5F" stroke-width="1.6"/>' +
+          '<line x1="205" y1="88" x2="255" y2="88" stroke="#1E3A5F" stroke-width="1.6"/>' +
+          '<line x1="205" y1="235" x2="255" y2="235" stroke="#1E3A5F" stroke-width="1.6"/>' +
+          '<rect x="184" y="128" width="92" height="72" fill="#DCE7F3" stroke="#1E3A5F" stroke-width="1.8"/>' +
+          '<line x1="184" y1="166" x2="276" y2="166" stroke="#1E3A5F" stroke-width="2.6"/>' +
+          '<text x="194" y="346" font-size="13" font-weight="600">北段样品 (n=18)</text>' +
+          (unitFixed ? '<text x="186" y="76" font-size="11.5" fill="#1E3A5F" font-weight="600">均值 5.6 μg/g</text>' : '') +
+          // South group
+          '<line x1="455" y1="148" x2="455" y2="250" stroke="#2D6A4F" stroke-width="1.6"/>' +
+          '<line x1="430" y1="148" x2="480" y2="148" stroke="#2D6A4F" stroke-width="1.6"/>' +
+          '<line x1="430" y1="250" x2="480" y2="250" stroke="#2D6A4F" stroke-width="1.6"/>' +
+          '<rect x="409" y="176" width="92" height="54" fill="#DFF2E7" stroke="#2D6A4F" stroke-width="1.8"/>' +
+          '<line x1="409" y1="203" x2="501" y2="203" stroke="#2D6A4F" stroke-width="2.6"/>' +
+          '<text x="418" y="346" font-size="13" font-weight="600">南段样品 (n=16)</text>' +
+          (unitFixed ? '<text x="412" y="136" font-size="11.5" fill="#2D6A4F" font-weight="600">均值 4.3 μg/g</text>' : '') +
+          // Overlap band annotation in v15
+          (unitFixed
+            ? '<rect x="100" y="148" width="510" height="87" fill="#F59E0B" opacity="0.09"/>' +
+              '<text x="498" y="164" font-size="11" fill="#B45309">取值重叠区间 (3.1–6.2)</text>'
+            : '') +
+          '<text x="580" y="376" font-size="10.5" fill="#71717A" font-family="monospace">' + ver + '</text>' +
+        '</svg>'
+      );
+    }
+
+    function svgMicroPore() {
+      return (
+        '<svg viewBox="0 0 680 340" xmlns="http://www.w3.org/2000/svg">' +
+          '<rect width="680" height="340" fill="#FFFFFF"/>' +
+          '<rect x="28" y="24" width="300" height="270" fill="#27292E" rx="3"/>' +
+          '<circle cx="112" cy="118" r="38" fill="#4B5563" stroke="#9CA3AF" stroke-width="1.5"/>' +
+          '<circle cx="215" cy="168" r="52" fill="#374151" stroke="#9CA3AF" stroke-width="1.5"/>' +
+          '<ellipse cx="148" cy="222" rx="44" ry="26" fill="#111827" stroke="#60A5FA" stroke-width="1.5" stroke-dasharray="4,2"/>' +
+          '<text x="42" y="50" font-size="14" font-weight="700" fill="#FFFFFF">A · 北段砂岩粒间溶孔</text>' +
+          '<rect x="234" y="268" width="76" height="4" fill="#FFFFFF"/><text x="242" y="262" font-size="11" fill="#FFFFFF">50 μm</text>' +
+          '<rect x="352" y="24" width="300" height="270" fill="#27292E" rx="3"/>' +
+          '<circle cx="440" cy="135" r="46" fill="#4B5563" stroke="#9CA3AF" stroke-width="1.5"/>' +
+          '<circle cx="556" cy="148" r="42" fill="#4B5563" stroke="#9CA3AF" stroke-width="1.5"/>' +
+          '<path d="M476,178 L525,212 L488,236 Z" fill="#111827" stroke="#34D399" stroke-width="1.5"/>' +
+          '<text x="366" y="50" font-size="14" font-weight="700" fill="#FFFFFF">B · 南段钙质胶结充填</text>' +
+          '<rect x="558" y="268" width="76" height="4" fill="#FFFFFF"/><text x="566" y="262" font-size="11" fill="#FFFFFF">50 μm</text>' +
+          '<text x="28" y="320" font-size="11.5" fill="#52525B">示例显微拼图（单版本无历史旧图，用于验证无版本栈时的简洁展示）</text>' +
+        '</svg>'
+      );
+    }
+
+    // =========================================================================
+    // Fictional dataset mirroring real academic pain points
+    // =========================================================================
+    var FIGURES = [
+      {
+        label: "Fig. 1",
+        shortTitle: "区域地质与取样位置",
+        name: "Fig1_Qinglan_Geology_v16.png",
+        dir: "03_图表/终版矢量图/",
+        size: "312 KB",
+        mtime: "2026-12-28 21:15",
+        specLine: "PNG · 2400×1520 (300 dpi) · 312 KB",
+        currentVer: "v16",
+        svg: svgGeoMap("v16"),
+        provenance: {
+          basis: "底图据示例文献 Zhang et al. (2022) 图 2 改绘；钻孔坐标来自 02_数据/钻孔台账.xlsx",
+          script: "scripts/plot_fig1_map.py",
+          companions: [
+            { name: "Fig1_Qinglan_Geology_v16.svg", ok: true, label: "SVG 同步" },
+            { name: "Fig1_Qinglan_Geology_v16.pdf", ok: true, label: "PDF 矢量" }
+          ],
+          caption: "图 1 青岚河研究区区域地质简图（A）及砂岩取样钻孔分布图（B）（底图据 Zhang et al., 2022 有修改）。红框示图 1-B 位置，红色实线示主要断裂带，蓝色曲线示青岚河水系。",
+          citations: [
+            { sec: "§2.1 地质背景", count: 2, excerpt: "研究区位于青岚盆地北缘，整体可划分为北段构造稳定区、中部过渡斜坡带与南段构造活动区三个次级单元（图 1A）。" },
+            { sec: "§2.2 样品采集", count: 1, excerpt: "本次沿青岚河谷共布设 4 口代表性取样钻孔（QL-01 至 QL-14），具体井位及构造分区见图 1B。" }
+          ]
+        },
+        versions: [
+          { id: "v12", label: "v12", date: "12-24", size: "268 KB", note: "初版底图草稿，缺少比例尺、指北针与断裂加粗", svg: svgGeoMap("v12") },
+          { id: "v14", label: "v14", date: "12-26", size: "294 KB", note: "补齐指北针与 100 km 比例尺，加深断裂带颜色", svg: svgGeoMap("v14") }
+        ],
+        curDeltaNote: "保留 v14 地质底图框，放大 A/B 标识与图 1-B 框线，统一构造分区字号",
+        cleanHistory: [
+          { ver: "v16", compareId: "v14", date: "12-28", text: "放大 A/B 标识与图 1-B 框线，统一图内中文字号" },
+          { ver: "v14", compareId: "v12", date: "12-26", text: "补齐指北针与比例尺，断裂带由浅红改为正红加粗" },
+          { ver: "v12", compareId: "v12", date: "12-24", text: "初版区域地质底图与钻孔井位投影" }
+        ],
+        legacyNoisyHistory: [
+          { tag: "图件重绘", ver: "v16 · 2026-12-28", text: "彻底删除废弃 Fig6、归档 v14/v15 残留旧图至 _history/legacy_archive/ 并重绘删去右侧宽栏的清爽版图 4，看板 3 图 1:1 零警告对齐（32 篇文献闭环，体检 0 错 0 警）" },
+          { tag: "结构精简", ver: "v16 · 2026-12-28", text: "同步删除废弃 Fig6、归档 v14/v15 残留旧图并重绘删去右侧宽栏的清爽版 Fig4_Evolution_v16.{png,svg}，看板 3 图 1:1 零警告对齐，manuscript_lint.py --fail-on-placeholders errors=0, war..." },
+          { tag: "图件重绘", ver: "v14 · 2026-12-26", text: "严格以 manuscript_v13.md 成熟语体为底本做克制增量修订，守住原图 1/图 2 与自然节奏，接入全套 v14 图件与正文三线表 表 1–表 3（期刊扣题偏淡，已递进至 v15）" },
+          { tag: "图件重绘", ver: "v14 · 2026-12-26", text: "完整保留 v13 原图 2，图 1 保留图 2 框并改大写 A/B/图 1-B" },
+          { tag: "审稿整改", ver: "v12 · 2026-12-24", text: "吸收独立盲审 A 组 8 项修订、全稿与 3 图单位统一 μg/g、Fig1/Fig2 修正，同步更新 §4.2 引文顺序并重写摘要结论末句" }
+        ],
+        comments: [
+          {
+            id: "c1",
+            regionName: "图1-B 框线区",
+            regionStyle: "left:21%;top:20%;width:21%;height:14%;",
+            body: "“图1-B”指引线再稍微加粗一点，现在缩到期刊单栏宽度时偏细。",
+            receipt: ""
+          },
+          {
+            id: "c2",
+            regionName: "下部图例区",
+            regionStyle: "left:4%;top:88%;width:92%;height:9%;",
+            body: "图例里的“砂岩取样钻孔”建议和正文保持一致，改为“取样钻孔”。",
+            receipt: "已落实（v16 回执：图例字号同步调整为 8 pt）"
+          }
+        ]
+      },
+      {
+        label: "Fig. 2",
+        shortTitle: "铀含量南北段对比",
+        name: "Fig2_Uranium_Boxplot_v15.png",
+        dir: "03_图表/终版矢量图/",
+        size: "184 KB",
+        mtime: "2026-12-28 19:40",
+        specLine: "PNG · 2100×1200 (300 dpi) · 184 KB",
+        currentVer: "v15",
+        svg: svgBoxPlot("v15"),
+        provenance: {
+          basis: "直接由表 2 实测数据生成（02_数据/uranium_samples_clean.csv，n=34）",
+          script: "scripts/plot_fig2_boxplot.py",
+          companions: [
+            { name: "Fig2_Uranium_Boxplot_v15.svg", ok: true, label: "SVG 同步" }
+          ],
+          caption: "图 2 青岚河北段与南段砂岩样品铀含量箱线对比图。箱体中线示中位数，上方标注为组均值，浅橙色阴影带标示两组取值重叠区间（3.1–6.2 μg/g）。",
+          citations: [
+            { sec: "§4.2 含量差异", count: 2, excerpt: "北段样品铀含量均值为 5.6 μg/g，高于南段均值 4.3 μg/g，但两组取值区间存在明显重叠（图 2；表 2）。" }
+          ]
+        },
+        versions: [
+          { id: "v08", label: "v08", date: "12-25", size: "152 KB", note: "纵轴仍使用英文 ppm，未标注均值与重叠区间", svg: svgBoxPlot("v08") }
+        ],
+        curDeltaNote: "纵轴统一改为中文单位 μg/g，补标注组均值与重叠区间阴影带",
+        cleanHistory: [
+          { ver: "v15", compareId: "v08", date: "12-28", text: "纵轴 ppm 改为 μg/g，补充均值标注与重叠区阴影" },
+          { ver: "v08", compareId: "v08", date: "12-25", text: "由清洗后 CSV 生成初版南北段箱线图" }
+        ],
+        legacyNoisyHistory: [
+          { tag: "审稿整改", ver: "v15 · 2026-12-28", text: "吸收独立盲审 A 组 8 项修订、全稿与 3 图单位统一 μg/g、补齐表 2 与正文讨论 §4.2 数值闭合校验" },
+          { tag: "图件重绘", ver: "v08 · 2026-12-25", text: "初始化绘图管线并输出 Fig1–Fig3 初版位图，清理临时脚本与中间日志目录" }
+        ],
+        comments: [
+          {
+            id: "c3",
+            regionName: "重叠区标注",
+            regionStyle: "left:68%;top:37%;width:24%;height:11%;",
+            body: "“取值重叠区间”文字和右侧网格线略挤，往左上挪一点。",
+            receipt: ""
+          }
+        ]
+      },
+      {
+        label: "Fig. 3",
+        shortTitle: "显微孔隙扫描拼图",
+        name: "Fig3_SEM_Pores_v10.png",
+        dir: "03_图表/显微图版/",
+        size: "2.4 MB",
+        mtime: "2026-12-27 16:05",
+        specLine: "PNG · 3200×1600 (600 dpi) · 2.4 MB",
+        currentVer: "v10",
+        svg: svgMicroPore(),
+        provenance: {
+          basis: "扫描电镜原始底片拼版（02_数据/SEM_Raw/QL01_04.tif, QL14_02.tif）",
+          script: "无脚本（CorelDRAW 手工拼版：Fig3_SEM_Pores.cdr）",
+          companions: [
+            { name: "Fig3_SEM_Pores.cdr", ok: true, label: "CDR 源文件" },
+            { name: "SVG 未生成", ok: false, label: "无 SVG" }
+          ],
+          caption: "图 3 青岚河典型砂岩扫描电镜微观孔隙特征。（A）北段样品 QL-01 粒间溶蚀孔隙发育；（B）南段样品 QL-14 见局部钙质胶结充填。",
+          citations: [
+            { sec: "§3.1 储层微观特征", count: 1, excerpt: "扫描电镜观察表明，北段砂岩粒间溶孔连通性较好，而南段局部可见钙质胶结充填（图 3A–B）。" }
+          ]
+        },
+        versions: [],
+        curDeltaNote: "当前仅存 1 版（未扫描到更早历史旧图）",
+        cleanHistory: [
+          { ver: "v10", compareId: "", date: "12-27", text: "完成 A/B 扫描电镜拼版并统一 50 μm 比例尺" }
+        ],
+        legacyNoisyHistory: [
+          { tag: "版本演进", ver: "v10 · 2026-12-27", text: "导入扫描电镜拼图并更新全稿图表编号索引，确保目录与正文引用一致" }
+        ],
+        comments: []
+      }
+    ];
+
+    // =========================================================================
+    // Interactive state
+    // =========================================================================
+    var state = {
+      plan: "A",              // "A" | "B" | "legacy"
+      railHidden: false,
+      activeFigIdx: 0,
+      compareMode: "single",  // "single" | "side" | "slider"
+      compareVerId: "v14",
+      sliderPct: 50,
+      planATab: "comments",   // "comments" | "archive"
+      activeRegionId: "",     // comment id highlighted on canvas
+      regionDraftOn: false,
+      captionExpanded: false,
+      activeCiteIdx: -1,      // previewed citation excerpt
+      draftText: ""
+    };
+
+    function esc(s) {
+      return String(s || "")
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;");
+    }
+
+    function curFig() {
+      return FIGURES[state.activeFigIdx] || FIGURES[0];
+    }
+
+    function getCompareVer(fig) {
+      if (!fig.versions.length) return null;
+      for (var i = 0; i < fig.versions.length; i++) {
+        if (fig.versions[i].id === state.compareVerId) return fig.versions[i];
+      }
+      return fig.versions[fig.versions.length - 1];
+    }
+
+    function totalCommentCount() {
+      return FIGURES.reduce(function (sum, f) { return sum + f.comments.length; }, 0);
+    }
+
+    // =========================================================================
+    // Render pipeline
+    // =========================================================================
+    function renderAll() {
+      // Prototype banner state
+      var segBtns = document.querySelectorAll("#plan-seg button");
+      segBtns.forEach(function (b) {
+        b.classList.toggle("is-active", b.getAttribute("data-plan") === state.plan);
+      });
+      var notes = {
+        A: "当前：方案 A（右栏双 Tab：审图默认专注批注，查来源/图题/改图记录点「图件档案」）",
+        B: "当前：方案 B（单列分层：顶部 4 行来源摘要卡 + 中间批注 + 底部折叠改图摘要，无需切 Tab）",
+        legacy: "当前：现行版对照（右栏堆满整稿级长日志、缺视觉版本对比，批注被挤出首屏）"
+      };
+      document.getElementById("proto-note").textContent = notes[state.plan];
+      document.getElementById("sub-desc").textContent = state.plan === "legacy"
+        ? "同图多版本对比与空间框选批注（旧版信息过载对照）"
+        : "同图版本栈视觉对比、来源档案与空间框选批注";
+      document.getElementById("total-cmt-btn").textContent = "批注 " + totalCommentCount();
+
+      var ws = document.getElementById("workspace");
+      ws.classList.toggle("is-rail-hidden", state.railHidden);
+      document.getElementById("toggle-rail-btn").textContent = state.railHidden ? "展开右栏" : "收起右栏";
+
+      renderLeftRail();
+      renderStage();
+      renderRightRail();
+    }
+
+    function renderLeftRail() {
+      var el = document.getElementById("fig-list-rail");
+      el.innerHTML = FIGURES.map(function (f, idx) {
+        var active = idx === state.activeFigIdx ? " is-active" : "";
+        var badge = f.comments.length ? '<span class="mark-cmt">' + f.comments.length + "</span>" : "";
+        var verSub = state.plan === "legacy"
+          ? f.size
+          : (f.versions.length ? (f.versions.length + 1) + " 版 · " + f.size : "单版 · " + f.size);
+        return (
+          '<button type="button" class="fig-nav-btn' + active + '" data-fig-idx="' + idx + '">' +
+            '<div class="fig-mini-thumb">' + f.svg + "</div>" +
+            '<div class="fig-nav-meta">' +
+              '<div class="fig-nav-label"><span>' + esc(f.label) + "</span>" + badge + "</div>" +
+              '<div class="fig-nav-sub">' + esc(verSub) + "</div>" +
+            "</div>" +
+          "</button>"
+        );
+      }).join("");
+    }
+
+    function renderStage() {
+      var f = curFig();
+      var barEl = document.getElementById("stage-bar");
+      var stripEl = document.getElementById("ver-strip");
+      var canvasEl = document.getElementById("stage-canvas");
+
+      var canCompare = state.plan !== "legacy" && f.versions.length > 0;
+      var mode = canCompare ? state.compareMode : "single";
+      var oldVer = getCompareVer(f);
+
+      // Stage top bar
+      var rightCtrl = "";
+      if (canCompare) {
+        rightCtrl =
+          '<div class="seg" id="cmp-mode-seg">' +
+            '<button type="button" data-cmp-mode="single" class="' + (mode === "single" ? "is-active" : "") + '">当前版</button>' +
+            '<button type="button" data-cmp-mode="side" class="' + (mode === "side" ? "is-active" : "") + '">并排对比</button>' +
+            '<button type="button" data-cmp-mode="slider" class="' + (mode === "slider" ? "is-active" : "") + '">卷帘滑块</button>' +
+          "</div>";
+      } else {
+        rightCtrl = '<span class="stage-meta-inline">' + esc(f.dir + " · " + f.size + " · " + f.mtime) + "</span>";
+      }
+      barEl.innerHTML =
+        '<div class="stage-title-wrap">' +
+          '<span class="stage-name">' + esc(f.label + " · " + f.name) + "</span>" +
+        "</div>" + rightCtrl;
+
+      // Version stack strip (hidden in legacy mode to show the contrast)
+      if (state.plan === "legacy") {
+        stripEl.style.display = "none";
+      } else {
+        stripEl.style.display = "flex";
+        var chainHtml = '<div class="ver-chain"><span class="ver-chain-lbl">版本栈</span>';
+        if (f.versions.length) {
+          f.versions.forEach(function (v) {
+            var isCmp = mode !== "single" && oldVer && oldVer.id === v.id;
+            chainHtml +=
+              '<button type="button" class="ver-pill' + (isCmp ? " is-comparing" : "") + '" data-pick-ver="' + esc(v.id) + '" title="点击与当前版对比">' +
+                esc(v.label) + ' <span style="opacity:.65;font-size:10.5px">' + esc(v.date) + "</span>" +
+              '</button><span class="ver-arrow">→</span>';
+          });
+        }
+        chainHtml +=
+          '<button type="button" class="ver-pill' + (mode === "single" ? " is-current" : "") + '" data-pick-ver="__curr__">' +
+            esc(f.currentVer) + " 当前" +
+          "</button></div>";
+
+        var deltaText = "";
+        if (mode !== "single" && oldVer) {
+          deltaText = '<div class="ver-delta-note" title="' + esc(oldVer.label + " → " + f.currentVer + "：" + f.curDeltaNote) + '"><strong>' +
+            esc(oldVer.label + " → " + f.currentVer) + "：</strong>" + esc(f.curDeltaNote) + "</div>";
+        } else {
+          deltaText = '<div class="ver-delta-note" title="' + esc(f.curDeltaNote) + '"><strong>本版要点：</strong>' + esc(f.curDeltaNote) + "</div>";
+        }
+        stripEl.innerHTML = chainHtml + deltaText;
+      }
+
+      // Stage canvas body
+      if (mode === "side" && oldVer) {
+        canvasEl.innerHTML =
+          '<div class="compare-grid">' +
+            '<div class="compare-card">' +
+              '<div class="compare-head"><span class="cmp-badge">旧版 · ' + esc(oldVer.label) + "</span><span>" + esc(oldVer.date + " · " + oldVer.size) + "</span></div>" +
+              '<div class="compare-body">' + oldVer.svg + "</div>" +
+            "</div>" +
+            '<div class="compare-card">' +
+              '<div class="compare-head"><span class="cmp-badge cmp-badge--curr">当前版 · ' + esc(f.currentVer) + "</span><span>" + esc(f.mtime + " · " + f.size) + "</span></div>" +
+              '<div class="compare-body">' + f.svg + "</div>" +
+            "</div>" +
+          "</div>";
+      } else if (mode === "slider" && oldVer) {
+        var pct = state.sliderPct;
+        canvasEl.innerHTML =
+          '<div class="curtain-wrap">' +
+            '<div class="curtain-stage" id="curtain-stage" title="可直接在图上左右拖动对比">' +
+              f.svg +
+              '<div class="curtain-overlay" id="curtain-overlay" style="clip-path:inset(0 ' + (100 - pct) + '% 0 0)">' + oldVer.svg + "</div>" +
+              '<div class="curtain-divider" id="curtain-divider" style="left:' + pct + '%"></div>' +
+            "</div>" +
+            '<div class="curtain-ctrl">' +
+              '<span>左：旧版 (' + esc(oldVer.label) + ")</span>" +
+              '<input type="range" id="curtain-range" min="0" max="100" value="' + pct + '">' +
+              '<span>右：当前版 (' + esc(f.currentVer) + ")</span>" +
+            "</div>" +
+          "</div>";
+      } else {
+        // Single image with spatial comment boxes
+        var overlays = f.comments.map(function (c, ci) {
+          if (!c.regionStyle) return "";
+          var pulse = state.activeRegionId === c.id ? " is-pulse" : "";
+          return (
+            '<div class="region-box' + pulse + '" style="' + c.regionStyle + '">' +
+              '<span class="region-tag">#' + (ci + 1) + " " + esc(c.regionName) + "</span>" +
+            "</div>"
+          );
+        }).join("");
+        if (state.regionDraftOn) {
+          overlays +=
+            '<div class="region-box is-pulse" style="left:45%;top:55%;width:24%;height:18%;border-style:dashed;">' +
+              '<span class="region-tag">新建框选区</span>' +
+            "</div>";
+        }
+        canvasEl.innerHTML =
+          '<div class="fig-frame">' +
+            '<div class="fig-svg-box">' + f.svg + overlays + "</div>" +
+          "</div>";
+      }
+    }
+
+    function buildProvenanceCard(f, compact) {
+      var p = f.provenance;
+      var compChips = p.companions.map(function (c) {
+        return '<span class="chip ' + (c.ok ? "chip--ok" : "chip--warn") + '">' + esc(c.label) + "</span>";
+      }).join("");
+      var citeChips = p.citations.map(function (ct, i) {
+        return '<button type="button" class="chip chip--link" data-cite-idx="' + i + '" title="点击预览正文引用句">' +
+          esc(ct.sec) + " (" + ct.count + ")</button>";
+      }).join("");
+
+      var citePreviewHtml = "";
+      if (state.activeCiteIdx >= 0 && p.citations[state.activeCiteIdx]) {
+        var ctCur = p.citations[state.activeCiteIdx];
+        citePreviewHtml =
+          '<div class="cite-preview">' +
+            '<div class="cite-preview-head"><span>正文摘录 · ' + esc(ctCur.sec) + '</span><button type="button" class="text-btn" data-close-cite="1" style="margin:0">关闭</button></div>' +
+            "<div>" + esc(ctCur.excerpt) + "</div>" +
+          "</div>";
+      }
+
+      if (compact) {
+        // Plan B ultra-compact 4-row summary card
+        return (
+          '<div class="spec-card spec-card--compact">' +
+            '<div class="kv-row"><span class="kv-k">来源依据</span><span class="kv-v">' + esc(p.basis) + "</span></div>" +
+            '<div class="kv-row"><span class="kv-k">产出与矢量</span><span class="kv-v"><div class="chip-list"><span class="chip chip--mono">' + esc(p.script) + "</span>" + compChips + "</div></span></div>" +
+            '<div class="kv-row"><span class="kv-k">正文关联</span><span class="kv-v"><div class="chip-list">' + citeChips +
+              '<button type="button" class="text-btn" id="toggle-cap-btn" style="margin:0 0 0 2px">' + (state.captionExpanded ? "收起图题" : "看图题") + "</button></div></span></div>" +
+            (state.captionExpanded ? '<div class="caption-box">' + esc(p.caption) + "</div>" : "") +
+            citePreviewHtml +
+            '<div class="kv-row"><span class="kv-k">交付规格</span><span class="kv-v" style="color:var(--ink-3);font-family:var(--font-mono);font-size:11.5px">' + esc(f.specLine) + "</span></div>" +
+          "</div>"
+        );
+      }
+
+      // Plan A full clean archive panel
+      return (
+        '<div class="insp-block">' +
+          '<div class="insp-head"><h3 class="insp-title">来源与产出链</h3><span class="insp-sub">' + esc(f.label) + "</span></div>" +
+          '<div class="spec-card">' +
+            '<div class="kv-row"><span class="kv-k">底图/数据</span><span class="kv-v">' + esc(p.basis) + "</span></div>" +
+            '<div class="kv-row"><span class="kv-k">绘图工程</span><span class="kv-v"><span class="chip chip--mono">' + esc(p.script) + "</span></span></div>" +
+            '<div class="kv-row"><span class="kv-k">配套文件</span><span class="kv-v"><div class="chip-list">' + compChips + "</div></span></div>" +
+            '<div class="kv-row"><span class="kv-k">交付规格</span><span class="kv-v" style="font-family:var(--font-mono);font-size:11.5px;color:var(--ink-2)">' + esc(f.specLine) + "</span></div>" +
+          "</div>" +
+        "</div>" +
+        '<div class="insp-block">' +
+          '<div class="insp-head"><h3 class="insp-title">正文图题与引用</h3><span class="insp-sub">' + p.citations.length + " 个章节</span></div>" +
+          '<div class="caption-box">' +
+            '<div class="' + (state.captionExpanded ? "" : "caption-clamped") + '">' + esc(p.caption) + "</div>" +
+            '<button type="button" class="text-btn" id="toggle-cap-btn">' + (state.captionExpanded ? "收起完整图题" : "展开完整图题") + "</button>" +
+          "</div>" +
+          '<div class="chip-list">' + citeChips + "</div>" +
+          citePreviewHtml +
+        "</div>"
+      );
+    }
+
+    function buildCleanHistoryList(f) {
+      return (
+        '<div class="evo-compact-list">' +
+          f.cleanHistory.map(function (h) {
+            var canJump = h.compareId && f.versions.length > 0;
+            return (
+              '<button type="button" class="evo-row" ' + (canJump ? 'data-jump-ver="' + esc(h.compareId) + '" title="点击在画布对比此版本"' : 'disabled style="cursor:default"') + ">" +
+                '<div class="evo-row-top"><span class="evo-ver">' + esc(h.ver) + (canJump ? " · 点此看对比" : "") + '</span><span class="evo-date">' + esc(h.date) + "</span></div>" +
+                '<div class="evo-one-line">' + esc(h.text) + "</div>" +
+              "</button>"
+            );
+          }).join("") +
+        "</div>"
+      );
+    }
+
+    function buildCommentsBlock(f) {
+      var listHtml = f.comments.length
+        ? f.comments.map(function (c, ci) {
+            var active = state.activeRegionId === c.id ? " is-active" : "";
+            return (
+              '<div class="cmt-card' + active + '" data-focus-cmt="' + esc(c.id) + '">' +
+                '<div class="cmt-head">' +
+                  '<span class="cmt-loc">#' + (ci + 1) + " " + esc(f.label) +
+                    (c.regionName ? '<span class="cmt-region-pill">' + esc(c.regionName) + "</span>" : "") +
+                  "</span>" +
+                  '<span class="insp-sub">点卡高亮画布</span>' +
+                "</div>" +
+                '<div class="cmt-body">' + esc(c.body) + "</div>" +
+                (c.receipt ? '<div class="cmt-receipt">' + esc(c.receipt) + "</div>" : "") +
+              "</div>"
+            );
+          }).join("")
+        : '<div style="font-size:12px;color:var(--ink-3);padding:8px 0">暂无对该图的批注，可点上方「框选区域」后记录意见。</div>';
+
+      return (
+        '<div class="insp-block">' +
+          '<div class="insp-head"><h3 class="insp-title">图件批注</h3><span class="insp-sub">' + f.comments.length + " 条</span></div>" +
+          '<div class="composer">' +
+            '<div class="composer-tools">' +
+              '<button type="button" class="btn-xs' + (state.regionDraftOn ? " is-on" : "") + '" id="toggle-region-btn">' +
+                (state.regionDraftOn ? "✓ 已框选画布区域（点此清除）" : "+ 框选图上区域") +
+              "</button>" +
+              '<span style="font-size:11px;color:var(--ink-3)">只读批注 · 不改原图</span>' +
+            "</div>" +
+            '<textarea id="cmt-ta" placeholder="写下对该图的修改意见（例如：放大比例尺、修正图例口径）…">' + esc(state.draftText) + "</textarea>" +
+            '<div class="composer-foot"><span>Ctrl+Enter 快速保存</span><button type="button" class="btn-primary" id="save-cmt-btn">保存批注</button></div>' +
+          "</div>" +
+          listHtml +
+        "</div>"
+      );
+    }
+
+    function renderRightRail() {
+      var rail = document.getElementById("right-rail");
+      var f = curFig();
+
+      if (state.plan === "A") {
+        var tabBar =
+          '<div class="rail-tabs">' +
+            '<button type="button" class="rail-tab' + (state.planATab === "comments" ? " is-active" : "") + '" data-atab="comments">' +
+              '图件批注 <span class="tab-pill">' + f.comments.length + "</span>" +
+            "</button>" +
+            '<button type="button" class="rail-tab' + (state.planATab === "archive" ? " is-active" : "") + '" data-atab="archive">' +
+              '图件档案 <span class="tab-pill">' + f.provenance.citations.length + "引</span>" +
+            "</button>" +
+          "</div>";
+
+        var body = "";
+        if (state.planATab === "comments") {
+          body = buildCommentsBlock(f);
+        } else {
+          body =
+            buildProvenanceCard(f, false) +
+            '<details class="fold-box" open>' +
+              '<summary>本图改图要点 (' + f.cleanHistory.length + " · 已过滤整稿杂项)</summary>" +
+              buildCleanHistoryList(f) +
+            "</details>";
+        }
+
+        rail.innerHTML =
+          tabBar +
+          '<div class="rail-scroll">' + body + "</div>" +
+          '<div class="mode-hint"><strong>方案 A 特点：</strong>审图时右栏 100% 留给批注和框选；想知道“这图怎么来、正文怎么写”时切到「图件档案」，两种认知任务不打架。</div>';
+        return;
+      }
+
+      if (state.plan === "B") {
+        rail.innerHTML =
+          '<div class="rail-scroll">' +
+            buildProvenanceCard(f, true) +
+            buildCommentsBlock(f) +
+            '<details class="fold-box">' +
+              '<summary>本图历次改图摘要 (' + f.cleanHistory.length + ")</summary>" +
+              buildCleanHistoryList(f) +
+            "</details>" +
+          "</div>" +
+          '<div class="mode-hint"><strong>方案 B 特点：</strong>不用切 Tab，一屏同时看到“4 行来源卡 + 批注区”，历史文字默认折叠在最底；适合希望一眼扫全的习惯。</div>';
+        return;
+      }
+
+      // Legacy noisy view for direct contrast
+      var noisyItems = f.legacyNoisyHistory.map(function (h, idx) {
+        return (
+          '<div class="legacy-item">' +
+            '<div class="legacy-meta"><span class="legacy-tag' + (idx % 2 === 1 ? " legacy-tag--blue" : "") + '">' + esc(h.tag) + '</span><span style="color:var(--ink-3)">' + esc(h.ver) + "</span></div>" +
+            "<div>" + esc(h.text) + "</div>" +
+          "</div>"
+        );
+      }).join("");
+
+      rail.innerHTML =
+        '<div class="rail-scroll">' +
+          '<div class="legacy-warn-banner">这是当前线上版本的对照：右侧堆满混有其他图件和整稿体检的日志，看不到来源/脚本/图题，且批注被挤到最下方。</div>' +
+          '<div class="insp-block">' +
+            '<div class="insp-head"><h3 class="insp-title">演进履历</h3><span class="insp-sub">' + esc(f.label) + "</span></div>" +
+            noisyItems +
+          "</div>" +
+          buildCommentsBlock(f) +
+        "</div>";
+    }
+
+    // =========================================================================
+    // Event delegation
+    // =========================================================================
+    document.addEventListener("click", function (ev) {
+      var t = ev.target;
+
+      // Switch Plan A / Plan B / Legacy
+      var planBtn = t.closest("[data-plan]");
+      if (planBtn) {
+        state.plan = planBtn.getAttribute("data-plan");
+        renderAll();
+        return;
+      }
+
+      // Toggle right rail
+      if (t.closest("#toggle-rail-btn")) {
+        state.railHidden = !state.railHidden;
+        renderAll();
+        return;
+      }
+
+      // Switch figure
+      var figBtn = t.closest("[data-fig-idx]");
+      if (figBtn) {
+        state.activeFigIdx = Number(figBtn.getAttribute("data-fig-idx")) || 0;
+        var nf = curFig();
+        state.compareMode = "single";
+        state.compareVerId = nf.versions.length ? nf.versions[nf.versions.length - 1].id : "";
+        state.activeRegionId = "";
+        state.regionDraftOn = false;
+        state.captionExpanded = false;
+        state.activeCiteIdx = -1;
+        renderAll();
+        return;
+      }
+
+      // Compare mode segmented buttons
+      var cmpBtn = t.closest("[data-cmp-mode]");
+      if (cmpBtn) {
+        state.compareMode = cmpBtn.getAttribute("data-cmp-mode");
+        renderAll();
+        return;
+      }
+
+      // Version stack pills
+      var verPill = t.closest("[data-pick-ver]");
+      if (verPill) {
+        var vid = verPill.getAttribute("data-pick-ver");
+        if (vid === "__curr__") {
+          state.compareMode = "single";
+        } else {
+          state.compareVerId = vid;
+          if (state.compareMode === "single") state.compareMode = "slider";
+        }
+        renderAll();
+        return;
+      }
+
+      // Click history row to jump straight into visual diff
+      var jumpRow = t.closest("[data-jump-ver]");
+      if (jumpRow) {
+        state.compareVerId = jumpRow.getAttribute("data-jump-ver");
+        state.compareMode = "slider";
+        renderAll();
+        return;
+      }
+
+      // Plan A right rail tabs
+      var aTab = t.closest("[data-atab]");
+      if (aTab) {
+        state.planATab = aTab.getAttribute("data-atab");
+        renderRightRail();
+        return;
+      }
+
+      // Toggle caption expand
+      if (t.closest("#toggle-cap-btn")) {
+        state.captionExpanded = !state.captionExpanded;
+        renderRightRail();
+        return;
+      }
+
+      // Click citation chip to preview manuscript paragraph
+      var citeBtn = t.closest("[data-cite-idx]");
+      if (citeBtn) {
+        var cidx = Number(citeBtn.getAttribute("data-cite-idx"));
+        state.activeCiteIdx = state.activeCiteIdx === cidx ? -1 : cidx;
+        renderRightRail();
+        return;
+      }
+      if (t.closest("[data-close-cite]")) {
+        state.activeCiteIdx = -1;
+        renderRightRail();
+        return;
+      }
+
+      // Toggle draft region on canvas
+      if (t.closest("#toggle-region-btn")) {
+        state.regionDraftOn = !state.regionDraftOn;
+        if (state.regionDraftOn) state.compareMode = "single";
+        renderAll();
+        return;
+      }
+
+      // Save demo comment
+      if (t.closest("#save-cmt-btn")) {
+        var ta = document.getElementById("cmt-ta");
+        var txt = (ta ? ta.value : state.draftText).trim();
+        if (!txt) return;
+        var f = curFig();
+        var newId = "c" + Date.now();
+        f.comments.unshift({
+          id: newId,
+          regionName: state.regionDraftOn ? "新框选区" : "整图",
+          regionStyle: state.regionDraftOn ? "left:45%;top:55%;width:24%;height:18%;" : "",
+          body: txt,
+          receipt: ""
+        });
+        state.draftText = "";
+        state.regionDraftOn = false;
+        state.activeRegionId = newId;
+        renderAll();
+        return;
+      }
+
+      // Focus comment card -> highlight region on canvas
+      var cmtCard = t.closest("[data-focus-cmt]");
+      if (cmtCard) {
+        var cid = cmtCard.getAttribute("data-focus-cmt");
+        state.activeRegionId = state.activeRegionId === cid ? "" : cid;
+        state.compareMode = "single";
+        renderAll();
+      }
+    });
+
+    function applyCurtainPct(rawVal) {
+      var parsed = Number(rawVal);
+      var pct = isNaN(parsed) ? 50 : Math.max(0, Math.min(100, parsed));
+      state.sliderPct = pct;
+      var ov = document.getElementById("curtain-overlay");
+      var dv = document.getElementById("curtain-divider");
+      var rg = document.getElementById("curtain-range");
+      if (ov) ov.style.clipPath = "inset(0 " + (100 - pct) + "% 0 0)";
+      if (dv) dv.style.left = pct + "%";
+      if (rg && Number(rg.value) !== Math.round(pct)) rg.value = String(Math.round(pct));
+    }
+
+    var draggingCurtain = false;
+    document.addEventListener("pointerdown", function (ev) {
+      var st = ev.target && ev.target.closest ? ev.target.closest("#curtain-stage") : null;
+      if (!st) return;
+      draggingCurtain = true;
+      var rect = st.getBoundingClientRect();
+      if (rect.width > 0) applyCurtainPct(((ev.clientX - rect.left) / rect.width) * 100);
+    });
+    document.addEventListener("pointermove", function (ev) {
+      if (!draggingCurtain) return;
+      var st = document.getElementById("curtain-stage");
+      if (!st) { draggingCurtain = false; return; }
+      var rect = st.getBoundingClientRect();
+      if (rect.width > 0) applyCurtainPct(((ev.clientX - rect.left) / rect.width) * 100);
+    });
+    document.addEventListener("pointerup", function () { draggingCurtain = false; });
+    document.addEventListener("pointercancel", function () { draggingCurtain = false; });
+
+    document.addEventListener("input", function (ev) {
+      if (ev.target && ev.target.id === "curtain-range") {
+        applyCurtainPct(ev.target.value);
+      } else if (ev.target && ev.target.id === "cmt-ta") {
+        state.draftText = ev.target.value;
+      }
+    });
+
+    document.addEventListener("keydown", function (ev) {
+      if (ev.target && ev.target.id === "cmt-ta" && (ev.ctrlKey || ev.metaKey) && ev.key === "Enter") {
+        var btn = document.getElementById("save-cmt-btn");
+        if (btn) btn.click();
+      }
+    });
+
+    renderAll();
+  </script>
+</body>
+</html>
