@@ -51,7 +51,7 @@ if (LIVE && !DATA.share_mode) openLearning = (function () {
     "#lr-edit{width:min(520px,94vw);padding:24px;border:1px solid var(--line);border-radius:9px}#lr-edit::backdrop{background:#18263855}",
     "#lr-edit label{display:block;margin:12px 0;font-size:13px}#lr-edit textarea{width:100%;resize:vertical;margin-top:4px}",
     "#lr-edit select{margin-left:8px}#lr-error{color:var(--del-ink)}.lr-empty{grid-column:1/-1;padding:42px;text-align:center;border:1px dashed var(--line-strong)}",
-    "@media(max-width:1150px){.nav-tab{padding:0 6px;white-space:nowrap}.topbar-nav{overflow-x:auto;flex-shrink:1}.topbar-brand{min-width:0}}",
+    "@media(max-width:1150px){.nav-tab{padding:0 6px;white-space:nowrap}.topbar-nav{overflow-x:auto;overflow-y:hidden;flex-shrink:1}.topbar-brand{min-width:0}}",
     "@media(max-width:800px){.lr-grid{grid-template-columns:1fr}.lr-bar button{padding:8px}}"
   ].join("\n");
   document.head.append(css);

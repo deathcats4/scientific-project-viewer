@@ -8,7 +8,7 @@ if (LIVE && !DATA.share_mode) openOverview = (function () {
   document.getElementById("view-review").before(pane);
   const style = document.createElement("style");
   style.textContent = `
-    #main-nav{min-width:0;overflow-x:auto;white-space:nowrap}
+    #main-nav{min-width:0;overflow-x:auto;overflow-y:hidden;white-space:nowrap}
     #view-overview{overflow:auto;background:var(--bg-app);color:var(--ink);display:none}
     #view-overview.is-active{display:block}
     .ov-page{max-width:1220px;margin:auto;padding:30px 40px 70px;overflow-wrap:anywhere}

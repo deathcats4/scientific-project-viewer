@@ -1172,6 +1172,37 @@ assert.strictEqual(pane.scrollTop, 980);
             self.assertEqual(res_sec["paragraphs"][0]["embed_fig"], "")
             self.assertEqual(res_sec["paragraphs"][1]["embed_fig"], "Fig. 1a")
 
+    def test_markdown_image_block_and_prefixed_subfigure_caption_embed(self) -> None:
+        """Standalone Markdown image lines become block_kind='image' anchors and subfigure-prefixed captions also resolve."""
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "md_img_fig_test"
+            body = (
+                "# 合成测试论文\n\n## 结果\n\n"
+                "![图1](../figs/Fig1_Basin_Sketch_v2.png)\n\n"
+                "A—构造位置简图；B—剖面示意\n**图1** 合成盆地地质简图\n\n"
+                "A—微量元素比值；B—主量元素散点\n**图2** 合成地球化学判别图解\n\n"
+                + ("补充合成实验数据段落，用于满足正文长度阈值要求。" * 35)
+            )
+            write_text(root / "01_draft" / "manuscript_v2.md", body)
+            fdir = root / "figs"
+            fdir.mkdir(parents=True, exist_ok=True)
+            png_stub = b"\x89PNG\r\n\x1a\n" + b"0" * 64
+            (fdir / "Fig1_Basin_Sketch_v2.png").write_bytes(png_stub)
+            (fdir / "Fig2_Geochem_Plot.png").write_bytes(png_stub + b"2")
+
+            model = sp.analyze_project(root, fig_dir_override="figs")
+            payload = sp.build_workbench_payload(model)
+            res_sec = next(s for s in payload["manuscripts"][0]["sections"] if "结果" in s["heading"])
+            p0, p1, p2 = res_sec["paragraphs"][0], res_sec["paragraphs"][1], res_sec["paragraphs"][2]
+
+            # Fig. 1 attaches directly to the standalone Markdown image block (no duplicate on caption p1)
+            self.assertEqual(p0["block_kind"], "image")
+            self.assertEqual(p0["embed_fig"], "Fig. 1")
+            self.assertEqual(p1["embed_fig"], "")
+            # Fig. 2 has no Markdown image line, so its subfigure-prefixed caption ("A—... 图2 ...") resolves cleanly
+            self.assertEqual(p2["block_kind"], "text")
+            self.assertEqual(p2["embed_fig"], "Fig. 2")
+
     def test_p1_live_asset_route_and_share_mode_sanitization(self) -> None:
         """P1: Live server serves allowlisted /api/asset without base64 bloat, and --share strips local paths & archive cmds."""
         with tempfile.TemporaryDirectory() as tmp:

@@ -779,6 +779,21 @@ def render_rich_block(para: str) -> tuple[str, str]:
             f"<code>{html.escape(code_body)}</code></pre>",
         )
 
+    # 0b. Standalone Markdown image line: ![alt](path/to/fig.png) or ![alt](<path> "title")
+    m_img = re.match(
+        r'^!\[(?P<alt>[^\]]*)\]\(\s*(?:<(?P<angle>[^>\r\n]+)>|(?P<bare>[^)\s\r\n]+))(?:\s+(?:"[^"]*"|\'[^\']*\'))?\s*\)$',
+        stripped,
+    )
+    if m_img:
+        alt = m_img.group("alt").strip()
+        src = (m_img.group("angle") or m_img.group("bare") or "").strip()
+        fname = src.rsplit("/", 1)[-1].rsplit("\\", 1)[-1]
+        return (
+            "image",
+            f'<div class="md-img-ref" data-md-alt="{html.escape(alt, quote=True)}" '
+            f'data-md-src="{html.escape(src, quote=True)}">{html.escape(fname or alt or src)}</div>',
+        )
+
     # 1. Display LaTeX math block: $$...$$ (1) or raw \begin{equation|align|gather|multline}
     m_math = DISPLAY_MATH_RE.match(stripped)
     if m_math:
