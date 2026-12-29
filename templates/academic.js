@@ -21,7 +21,9 @@ if (LIVE && !DATA.share_mode) openAcademic = (function(){
     .aw button:hover,.aw button:focus-visible{background:var(--accent-soft)}
     .aw .aw-pick{display:flex;width:100%;justify-content:space-between;align-items:center;text-align:left;border-bottom:1px solid var(--line);padding:13px 12px}
     .aw .aw-pick[aria-pressed=true]{box-shadow:inset 3px 0 var(--accent);background:var(--accent-soft);font-weight:bold}
-    .aw .aw-copy{padding:7px 16px;background:var(--accent);border-radius:5px;color:white}.aw-copy:hover{opacity:.89}
+    .aw .aw-copy{padding:7px 16px;background:var(--accent);border-radius:5px;color:white}
+    .aw .aw-copy:is(:hover,:focus-visible){background:var(--accent);opacity:.89}
+    .aw .aw-copy:disabled{opacity:.55;cursor:default}
     .aw .aw-link{padding:5px 10px;border:1px solid var(--line);border-radius:4px;font-size:13px}
     .aw input{accent-color:var(--accent)}.aw label{font-weight:600}
     .aw select,.aw textarea{width:100%;background:white;border:1px solid #cad1d7;padding:10px;border-radius:5px}
@@ -41,14 +43,13 @@ if (LIVE && !DATA.share_mode) openAcademic = (function(){
   const tasks={
     write:["写作与润色","重写讨论 4.4 前，先找出原稿要保留的判断和写法。给我修改建议和对照，先不改文件。"],
     review:["独立审稿","独立审稿，按重要性列出影响科学结论的问题，标出原文位置、证据和修改建议。只读。"],
-    refs:["文献与引文","核对讨论中的引文和参考文献，逐条说明原文能支持到哪一步。无法核实的单列。"],
-    library:["Zotero 与全文","检查当前论文文献在 Zotero 中的收录和全文情况，先列缺口，不修改条目。"],
+    download:["文献下载","按我提供的 DOI、题录或文献清单下载全文。先核对已有 PDF，只补缺失的正文，列出已核实、待核实和未取得的文献。"],
     figure:["科研绘图","核对当前图件的分图标记、图例、坐标轴和正文引用，列出建议，保留原始数据。"],
     format:["排版与投稿","对照期刊格式和样刊，检查表注、表头、图注和首页位置。区分明确要求和样刊惯例。"],
-    data:["数据分析","检查数据表中的缺失、单位及样本编号，先给我一份可核对的清单。"],
-    slides:["汇报与答辩","用当前稿件设计 10 分钟答辩汇报提纲，按页列出论点、数据和对应图件。"]
+    slides:["学术汇报","用当前稿件设计 10 分钟答辩汇报提纲，按页列出论点、数据和对应图件。"]
   };
-  const aliases={"scientific-manuscript-editor":"论文写作","academic-paper-reviewer":"论文审稿","scansci-svg":"矢量图","easyplot":"数据绘图","zotero-refs":"文献查漏","scansci-ego":"全文获取","scholar-ppt-cn":"学术演示","paper-lookup":"检索论文","citation-management":"引文核对","literature-review":"文献综述","reconstruct-editable-figure":"可编辑重建","zotero-figure-kb":"提取原图","pdf":"PDF 处理","pandas-pro":"表格分析","coreldraw-vector-bridge":"CorelDRAW"};
+  const aliases={"scansci-svg":"矢量图","easyplot":"数据绘图"};
+  const previous={refs:"文献与引文",library:"Zotero 与全文",data:"数据分析"};
   pane.innerHTML='<div class="aw"><div class="aw-flex"><div><h1>学术工具</h1><p class="aw-muted" id="aw-sub"></p></div>'+
     '<div class="aw-flex"><button class="aw-link" data-awgo="learning">写作经验</button><button class="aw-link" data-awgo="research">研究与论证</button><button class="aw-link" id="aw-reload">刷新</button></div></div>'+
     '<div class="aw-main"><div class="aw-menu" id="aw-menu"></div><div class="aw-box"><div class="aw-flex"><h2 id="aw-title">准备任务</h2><button id="aw-reset">使用示例</button></div>'+
@@ -71,7 +72,7 @@ if (LIVE && !DATA.share_mode) openAcademic = (function(){
     el("log").innerHTML=data.runs.length?data.runs.slice(0,8).map(r=>{
       const version=obj=>Object.values(obj||{}).map(v=>v[0]).sort((a,b)=>b-a)[0];
       const before=version(r.before),after=version(r.after);
-      return '<div class="aw-line"><h3>'+esc(r.host==="codex"?"Codex":"Antigravity")+'　'+esc(r.groups.map(k=>tasks[k][0]).join(" · "))+'</h3><small>'+
+      return '<div class="aw-line"><h3>'+esc(r.host==="codex"?"Codex":"Antigravity")+'　'+esc(r.groups.map(k=>tasks[k]?.[0]||previous[k]||"历史任务").join(" · "))+'</h3><small>'+
         esc(new Date(r.start).toLocaleString("zh-CN"))+'</small><p>已返回 '+r.rules.length+' 条参考'+(r.end?" · 本轮结束":"")+'</p>'+
         (before?'<small>主稿 v'+esc(String(before))+(after?' → v'+esc(String(after)):'')+'</small>':'')+tags(r.skills)+
         (r.rules.length?'<details><summary>查看当时提供的要求</summary>'+r.rules.map(t=>'<p class="aw-line">'+
@@ -95,10 +96,12 @@ if (LIVE && !DATA.share_mode) openAcademic = (function(){
         handoff=task+"\n\n"+result.context;
         el("result").innerHTML='<div class="aw-line"><h3>本轮建议使用</h3>'+tags(result.skills)+
           (result.skills.length?"":'<p class="aw-tip">未找到本地入口，请核对工具安装目录。</p>')+
-          '<div class="aw-flex"><span>已选 '+(result.rules.length-hints)+' 条要求 · '+hints+' 条文风参考</span><button data-awgo="learning">调整要求 →</button></div></div>'+
-          result.samples.map(s=>'<p class="aw-sample"><strong>'+esc(s.label)+'</strong>'+esc(s.text)+'</p>').join("")+
-          '<div class="aw-line"><h3>建议查阅的项目记录</h3>'+tags(result.guides,"b")+
-          '<small>仅列出存在的文件。请在对应项目里使用，复制内容包含本机路径和项目偏好。</small></div>'+
+          (group==="download"?
+            '<div class="aw-line"><h3>下载前准备</h3><p>在对话中附上 DOI、题录或清单。已有 PDF 时可以一并给出文件夹位置，避免重复下载。</p><small>本任务不附带写作偏好，不自动写入 Zotero。</small></div>':
+            '<div class="aw-flex"><span>已选 '+(result.rules.length-hints)+' 条要求 · '+hints+' 条文风参考</span><button data-awgo="learning">调整要求 →</button></div>'+
+            result.samples.map(s=>'<p class="aw-sample"><strong>'+esc(s.label)+'</strong>'+esc(s.text)+'</p>').join("")+
+            (result.guides.length?'<div class="aw-line"><h3>建议查阅的项目记录</h3>'+tags(result.guides,"b")+
+            '<small>仅列出存在的文件。请在对应项目里使用，复制内容包含本机路径和项目偏好。</small></div>':""))+'</div>'+
           '<details class="aw-line"><summary>预览完整任务</summary><pre>'+esc(handoff)+'</pre></details>';
       }
       el("copy").disabled=false;
@@ -108,7 +111,9 @@ if (LIVE && !DATA.share_mode) openAcademic = (function(){
     group=key;
     el("menu").innerHTML=data.groups.map(g=>'<button class="aw-pick" data-aw="'+g.key+'" aria-pressed="'+(g.key===key)+'">'+esc(g.title)+'<small>'+g.tools.length+'</small></button>').join("");
     el("title").textContent=tasks[key][0];el("task").value=cache[key]??tasks[key][1];
-    el("tool").innerHTML='<option value="">根据任务推荐工具</option>'+data.groups.find(g=>g.key===key).tools.map(n=>
+    const options=data.groups.find(g=>g.key===key).tools;
+    el("tool").hidden=options.length<2;
+    el("tool").innerHTML='<option value="">根据任务推荐工具</option>'+options.map(n=>
       '<option value="'+esc(n)+'">'+esc((aliases[n]?aliases[n]+"　":"")+n+" · "+data.tools[n].scope)+'</option>').join("");
     preview();
   }

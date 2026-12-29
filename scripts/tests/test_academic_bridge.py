@@ -27,7 +27,9 @@ class BridgeTests(unittest.TestCase):
         self.other.mkdir()
         self.sub = self.root / "01_主稿"
         self.sub.mkdir(parents=True)
-        for name in ("scientific-manuscript-editor", "citation-management", "pdf", "scansci-ego"):
+        for name in ("scientific-manuscript-editor", "citation-management", "pdf", "scansci-ego",
+                     "scansci-svg", "easyplot", "scholar-ppt-cn", "academic-paper-reviewer", "zotero-figure-kb",
+                     "mineru-pdf-to-markdown", "pandas-pro", "scientific-literature-downloader"):
             skill = self.root / ".agents/skills" / name / "SKILL.md"
             skill.parent.mkdir(parents=True)
             skill.write_text("example")
@@ -77,19 +79,33 @@ class BridgeTests(unittest.TestCase):
 
     def test_antigravity_once(self):
         bridge.enable(self.root, True)
-        p = dict(hookEventName="PreInvocation", conversationId="1", lastUserInput="核查引文",
+        p = dict(hookEventName="PreInvocation", conversationId="1", lastUserInput="按 DOI 下载全文",
                  initialNumSteps=1, cwd=str(self.root))
         run = lambda: bridge.hook(p, "antigravity")
-        self.assertIn("citation-management", run()["injectSteps"][0]["systemMessage"]["systemMessage"])
+        self.assertIn("scientific-literature-downloader", run()["injectSteps"][0]["systemMessage"]["systemMessage"])
         p["initialNumSteps"] += 1
         self.assertFalse(run())
         bridge.hook(dict(p, hookEventName="Stop"), "antigravity")
         self.assertTrue(run())
         self.assertEqual(len(bridge.dashboard(self.root)["runs"]), 2)
 
+    def test_curated_catalog(self):
+        self.assertEqual(set(bridge.inventory(self.root)), {"scientific-manuscript-editor", "academic-paper-reviewer",
+                         "scientific-literature-downloader", "scansci-svg", "easyplot", "scholar-ppt-cn"})
+        self.lib.save(dict(self.row, category="引文"))
+        (self.root / "PROJECT_CONTEXT.md").touch()
+        for task in ("下载论文PDF全文", "按 DOI 下载全文", "文献下载", "Zotero 缺件", "补齐这些期刊论文的 PDF"):
+            result = bridge.plan(self.root, task)
+            self.assertEqual(result["skills"], ["scientific-literature-downloader"])
+            self.assertEqual(result["rules"] + result["guides"], [])
+        for task in ("整理 Zotero", "PDF 转 Markdown", "核查引文", "数据分析", "文献卡", "文献综述",
+                     "读取 PDF，不要下载", "Zotero Figure KB 提取原图"):
+            self.assertFalse(bridge.plan(self.root, task)["context"], task)
+        self.assertEqual(bridge.plan(self.root, "投稿PDF")["skills"], ["scientific-manuscript-editor"])
+        self.assertEqual(bridge.plan(self.root, "画散点图")["skills"], ["easyplot"])
+        self.assertEqual(bridge.plan(self.root, "学术汇报")["skills"], ["scholar-ppt-cn"])
+
     def test_routes_and_bundles(self):
-        self.assertEqual(bridge.plan(self.root, "下载论文PDF全文")["skills"], ["scansci-ego"])
-        self.assertEqual(bridge.plan(self.root, "投稿PDF")["skills"], ["scientific-manuscript-editor", "pdf"])
         market, agy = build(self.home / "pilot")
         codex = market / "plugins" / NAME
         bridge.enable(self.root, True)
