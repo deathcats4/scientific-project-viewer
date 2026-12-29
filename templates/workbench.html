@@ -4188,6 +4188,7 @@
       }
 
       function renderReaderBar() {
+        postDesktopMeta();
         var ms = currentMs();
         var bar = document.getElementById("reader-bar");
         updateCommentAccess();
@@ -7435,7 +7436,7 @@
       }
 
       // Boot
-      if (new URLSearchParams(window.location.search).get("embed") === "desktop") {
+      if (desktopOrigin && new URLSearchParams(window.location.search).get("embed") === "desktop") {
         document.body.classList.add("is-desktop-embed");
       }
       var openLearning, openVenue, openOverview, openResearch, openAcademic;

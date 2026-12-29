@@ -33,4 +33,7 @@ python -B -X utf8 desktop/app.py --mode headless
 
 ```powershell
 python -B -X utf8 -m unittest discover -s scripts/tests -v
+
+# 可选界面回归，需要本机已有 Edge 与 Python Playwright
+python -B -X utf8 -m scripts.tests.desktop_smoke
 ```

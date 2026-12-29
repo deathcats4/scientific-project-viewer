@@ -68,6 +68,44 @@ def smoke(tmp, pw):
             if i == 37:
                 page.click("#btn-inbox")
         print("Inbox counts, receipts, cross-manuscript navigation OK")
+        draft = frame.locator("#cmt-input")
+        draft.fill("only-in-project-A")
+        expect(badge).to_have_text(str(total + 1))
+
+        def reopen(path):
+            page.click("#btn-close-project", timeout=5000)
+            page.fill("#welcome-path-input", str(path), timeout=5000)
+            page.press("#welcome-path-input", "Enter")
+            expect(draft).to_be_visible(timeout=12000)
+
+        reopen(b)
+        expect(draft).to_have_value("")
+        expect(frame.locator("#cnt-cmt")).to_have_text("0")
+        expect(badge).to_have_text(str(len(data["decisions"])))
+        reopen(a)
+        expect(badge).to_have_text(str(total + 1))
+        page.click("#btn-inbox")
+        page.click('[data-inbox-filter="draft"]')
+        items.filter(has_text="only-in-project-A").click()
+        expect(draft).to_have_value("only-in-project-A")
+        frame.locator('[data-lang="en"]').first.click(timeout=3500)
+        base = frame.locator("#sel-compare-base")
+        base.select_option(index=1, timeout=4000)
+        assert base.input_value() != "default"
+        base.select_option("default")
+        page.click('[data-nav-view="figures"]')
+        expect(frame.locator("#view-figures img").first).to_be_visible()
+        page.context.set_offline(True)
+        page.click('[data-nav-view="review"]')
+        expect(draft).to_have_value("only-in-project-A")
+        page.context.set_offline(False)
+        frame.locator("#btn-open-export").click()
+        with page.expect_download(timeout=5000) as download:
+            frame.locator("#btn-download-json").click()
+        exported = json.loads(download.value.path().read_text(encoding="utf-8-sig"))
+        assert "only-in-project-A" not in str(exported)
+        assert {c["comment_id"] for c in exported["comments"]} == {f"test{i}" for i in range(39) if i not in (0, 1, 3, 4)}
+        print("Project isolation, draft recovery, version switch, figure, offline reading, export OK")
         browser.close()
         assert not errors, errors
         assert before == [_dir_manifest(path) for path in (a, b)]
