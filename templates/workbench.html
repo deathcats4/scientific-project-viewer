@@ -2185,6 +2185,12 @@
     }
 
     /* Dialogs (Export Comments & Zoom Image) */
+    #agent-review { width: min(1080px, 94vw); }
+    #agent-review .comparison { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(240px,100%),1fr)); gap:12px; }
+    #agent-review pre { white-space:pre-wrap; overflow-wrap:anywhere; font:inherit; line-height:1.55; max-height:28vh; overflow:auto; padding:10px; background:var(--bg-rail); }
+    #agent-review textarea { width:100%; resize:vertical; min-height:65px; }
+    #agent-review .actions { display:flex; gap:8px; flex-wrap:wrap; margin:12px 0; }
+    #agent-review [role=status] { font-weight:600; margin:12px 0; }
     dialog.modal {
       border: 1px solid var(--line-strong);
       border-radius: 8px;
@@ -4122,10 +4128,10 @@
         ta.setAttribute("readonly", "");
         ta.style.position = "fixed";
         ta.style.opacity = "0";
-        document.body.appendChild(ta);
+        (document.querySelector("dialog[open]") || document.body).appendChild(ta);
         ta.select();
-        try { document.execCommand("copy"); done(); } catch (e) {}
-        document.body.removeChild(ta);
+        try { if (document.execCommand("copy")) done(); } catch (e) {}
+        ta.remove();
       }
 
       function updateCommentCount() {
@@ -5177,6 +5183,8 @@
                   '<div class="cmt-head">' +
                     '<span class="cmt-loc">' + (staleAnchor(c,ms) ? "位置待核对 · " : "") + esc(scopeLabel(c)) + "</span>" +
                     '<span class="cmt-actions">' +
+                      (LIVE && !ms.is_readonly && c.target_type === "paragraph" && pendingComment(c) && !staleAnchor(c,ms)
+                        ? '<button type="button" class="cmt-edit-btn" data-review-one="' + esc(c.comment_id) + '">单条交接</button>' : "") +
                       '<button type="button" class="cmt-edit-btn" data-edit-cmt="' + esc(c.comment_id) + '">' + editLbl + "</button>" +
                       '<button type="button" class="cmt-del" data-del-cmt="' + esc(c.comment_id) + '">删除</button>' +
                     "</span>" +

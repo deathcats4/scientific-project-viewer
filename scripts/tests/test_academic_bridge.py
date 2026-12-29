@@ -119,3 +119,4 @@ class BridgeTests(unittest.TestCase):
         with zipfile.ZipFile(build_zip("test", self.home / "test.zip")) as package:
             self.assertIsNone(package.testzip())
             self.assertIn("scientific-project-viewer/templates/academic.js", package.namelist())
+            self.assertIn("scientific-project-viewer/templates/agent_review.js", package.namelist())

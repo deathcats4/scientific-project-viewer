@@ -47,6 +47,7 @@ ALLOWLIST_FILES = (
     "templates/workbench.html",
     "templates/learning.js",
     "templates/academic.js",
+    "templates/agent_review.js",
     "templates/overview.js",
     "templates/research.js",
 )

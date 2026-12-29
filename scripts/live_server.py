@@ -374,7 +374,10 @@ class LiveWorkbenchState:
             if "/*SPV_LEARNING*/" in template:
                 module = Path(__file__).resolve().parents[1] / "templates" / "learning.js"
                 template = template.replace("/*SPV_LEARNING*/", "\n".join(
-                    path.read_text(encoding="utf-8") for path in (module, module.with_name("overview.js"), module.with_name("research.js"), module.with_name("academic.js"))
+                    path.read_text(encoding="utf-8") for path in (
+                        module, module.with_name("overview.js"), module.with_name("research.js"),
+                        module.with_name("academic.js"), module.with_name("agent_review.js"),
+                    )
                 ))
             safe_json = json.dumps(payload, ensure_ascii=False).replace("</", "<\\/")
             title = model["project_name"]
