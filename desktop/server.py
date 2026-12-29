@@ -10,10 +10,16 @@ import secrets
 import subprocess
 import sys
 import threading
+import urllib.parse
 from pathlib import Path
 from typing import Any, Callable
 
 from .manager import DesktopProjectManager
+
+_SCRIPTS_DIR = Path(__file__).resolve().parent.parent / "scripts"
+if str(_SCRIPTS_DIR) not in sys.path:
+    sys.path.insert(0, str(_SCRIPTS_DIR))
+import reference_atlas as _atlas  # noqa: E402
 
 MAX_POST_BYTES = 128 * 1024
 SOCKET_TIMEOUT_SEC = 15.0
@@ -171,6 +177,42 @@ def create_desktop_server(
                 self._send_json(200, manager.get_state())
                 return
 
+            if path == "/api/desktop/atlas":
+                token = (self.headers.get("X-SPV-Desktop-Token") or "").strip()
+                if not secrets.compare_digest(token, csrf_token):
+                    self._send_json(403, {"error": "invalid_csrf_token"})
+                    return
+                self._send_json(200, _atlas.dashboard())
+                return
+
+            if path == "/api/desktop/atlas/text":
+                token = (self.headers.get("X-SPV-Desktop-Token") or "").strip()
+                if not secrets.compare_digest(token, csrf_token):
+                    self._send_json(403, {"error": "invalid_csrf_token"})
+                    return
+                qs = urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query)
+                venue_q = (qs.get("venue") or [""])[0]
+                section_q = (qs.get("section") or [""])[0]
+                text_q = (qs.get("q") or [""])[0]
+                try:
+                    lim = int((qs.get("limit") or ["25"])[0])
+                except ValueError:
+                    lim = 25
+                self._send_json(200, _atlas.search_text(venue=venue_q, section=section_q, q=text_q, limit=lim))
+                return
+
+            if path.startswith("/api/desktop/atlas/figure/"):
+                token = (self.headers.get("X-SPV-Desktop-Token") or "").strip()
+                if not secrets.compare_digest(token, csrf_token):
+                    self._send_json(403, {"error": "invalid_csrf_token"})
+                    return
+                image = _atlas.figure_image(path[len("/api/desktop/atlas/figure/"):])
+                if image:
+                    self._send_bytes(200, image, "image/png")
+                else:
+                    self._send_json(404, {"error": "figure_unavailable"})
+                return
+
             self._send_json(404, {"error": "not_found"})
 
         def do_POST(self) -> None:
@@ -255,6 +297,19 @@ def create_desktop_server(
                     draft_count=body.get("draft_count") if isinstance(body.get("draft_count"), int) else None,
                 )
                 self._send_json(200, state)
+                return
+
+            if path == "/api/desktop/atlas":
+                try:
+                    action = str(body.get("action") or "")
+                    if action == "annotate_figure":
+                        self._send_json(200, _atlas.annotate_figure(body))
+                    elif action == "save_venue_note":
+                        self._send_json(200, _atlas.save_venue_note(body))
+                    else:
+                        raise ValueError("unknown_action")
+                except (ValueError, OSError, KeyError, TypeError, FileNotFoundError):
+                    self._send_json(400, {"error": "invalid_atlas_request"})
                 return
 
             if path == "/api/desktop/shutdown":

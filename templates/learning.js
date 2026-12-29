@@ -57,7 +57,7 @@ if (LIVE && !DATA.share_mode) openLearning = (function () {
   document.head.append(css);
   area.innerHTML = '<div class="lr-wrap"><div class="lr-flex lr-between"><div><h2>写作经验</h2>'+
     '<p class="lr-sub">在这里查看写作时可用的要求，随时调整或停用。</p></div>'+
-    '<div class="lr-flex"><button class="btn-ghost" data-study="profile">参考文献学习</button><button class="btn-ghost" data-study="feedback">反馈变化</button><button class="btn-ghost" id="lr-reload">刷新</button><button class="btn-primary" id="lr-add">＋ 整理聊天要求</button></div></div>'+
+    '<div class="lr-flex"><button class="btn-ghost" data-study="profile">参考文献学习</button><button class="btn-ghost" id="lr-atlas">本刊图鉴与样刊库</button><button class="btn-ghost" data-study="feedback">反馈变化</button><button class="btn-ghost" id="lr-reload">刷新</button><button class="btn-primary" id="lr-add">＋ 整理聊天要求</button></div></div>'+
     '<div class="lr-memory" id="lr-memory"><div class="lr-flex lr-between"><div class="lr-flex">'+
     '<label><input type="checkbox" id="lr-capture" disabled> 让写作 Skill 整理本项目反馈</label>'+
     '<label><input type="checkbox" id="lr-adaptive" disabled> 自动沿用</label></div><strong id="lr-count"></strong></div>'+
@@ -412,6 +412,10 @@ if (LIVE && !DATA.share_mode) openLearning = (function () {
   el("close").onclick = ()=>edit.close();
   el("search").oninput = el("kind").onchange = el("status").onchange = render;
   area.addEventListener("click", e=>{
+    if (e.target.closest("#lr-atlas") && typeof openAtlas === "function") {
+      switchView("atlas");
+      return;
+    }
     const d = e.target.dataset;
     if (d.lrTab!=null) {
       mode=Number(d.lrTab); filter=""; el("search").value="";

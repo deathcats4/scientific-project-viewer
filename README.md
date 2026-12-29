@@ -215,7 +215,7 @@ python -B -X utf8 scripts/read_comments.py --viewer "<LIVE_URL>" --root "<项目
 | **主稿格式与组装** | Markdown（`.md`，含参考文献/列表逐条拆分与标题/空父节保留）、多文件 LaTeX（自动展开 `\input` / `\include` 并保护活跃子文件）、Word（`.docx` 支持至 50 MiB、1–4 级标题层级、章节图号内嵌图去重预览、OMML 原生公式、MathType/Equation 3.0 OLE 免装纯 Python MTEF v5/v3 解析与可选本地 `MT6.dll`、表格提取与原生 Word 批注读取） |
 | **无台账的 Word 项目** | 以正文指纹关联跨目录稿件，用完整文件 SHA-256 合并重复副本。`--index-only --json` 导出不含正文的私有索引，`--since-index` 对照之前的索引。时间顺序、相似度和修改理由分别处理。 |
 | **阅读与文献联动** | 正文 / 修订痕 / 左右对照 / 仅看变动 / 中英双语对照 5 种视图；LaTeX 行内/行间公式、化学式与三线表富渲染；阅读进度条、目录滚动同步、字号调节与偏好记忆；正文内图件（含子图/附图）、表格、参考文献（英/中作者-年份与 `[1]`、`[1, 2]`、`[1, 3–5]` 等编号，支持逐条跳转）悬停/点击原地浮窗预览 |
-| **图件与历史对比** | 支持 PNG / JPG / WebP / SVG 预览、TIFF（装有 Pillow 时转码预览，否则展示资产卡）及 PDF 矢量图资产卡；交互灯箱支持滚轮缩放、拖拽平移与键盘切换；自动识别 `_history/<图干名>/` 历史快照，提供**并排对比**与**卷帘滑块对比** |
+| **图件与历史对比** | 支持 PNG / JPG / WebP / SVG 预览、TIFF（装有 Pillow 时转码预览，否则展示资产卡）及 PDF 矢量图资产卡；交互灯箱支持滚轮缩放、拖拽平移与键盘切换；自动按图号归组 `_history/` 历史快照，提供单行版本栈、画布拖拽**卷帘对比**与**按住看旧版（Space）原位闪切**；右栏区分「图件批注」与「图件档案」（关联矢量/脚本本地定位、正文图题与引用回跳、去噪后的单图改动摘要） |
 | **版本演进与账本闭环** | **Plan A**（自动从 `outputs/INDEX.md`、`CHANGELOG.md`、`TASK_MANAGER.md`、`MANUSCRIPT-SESSION-HANDOFF.md` 抽取章节与图件演进）+ **Plan B**（`outputs/revision_ledger.jsonl` 纯追加账本与严格校验的 `comment_id` 执行回执，详见 [LEDGER_SPEC.md](LEDGER_SPEC.md)） |
 | **审阅与批注闭环** | 全文即时检索、**图件引用一致性体检**（含子图缺失检测）、划词/整段/表格单行/图件原地批注、行内批注高亮双向跳转、对已执行批注生成关联追评（`parent_comment_id`）、3-way 多标签同步冲突合并、**仅导出待处理批注**（自动过滤旧版文件批注；实时短指令携带 `revision` 与 `comment_id` 白名单） |
 | **CLI 显式覆写与安全** | `--manuscript <主稿>`、`--baseline <对照基线>`（优先级高于 Git 工作区未提交改动）、`--fig-dir <图件目录>`（显式指定时不静默回退全项目）；另有 `--share`（严禁联用 `--serve`，白名单脱敏 HTML/JSON）、`--serve`、`--port`、`--inbox`、`--out`、`--json`、`--open` |

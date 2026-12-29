@@ -826,6 +826,118 @@
       justify-content: space-between;
     }
 
+    /* Global Knowledge & Atlas Layer (cross-project personal assets) */
+    .hub-nav-tabs {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      flex-wrap: wrap;
+      border-bottom: 1px solid var(--line);
+      padding-bottom: 10px;
+    }
+    .hub-tab-group { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+    .hub-tab {
+      padding: 6px 13px;
+      border-radius: 7px;
+      border: 1px solid transparent;
+      background: transparent;
+      color: var(--ink-2);
+      font-size: 13px;
+      font-weight: 600;
+    }
+    .hub-tab:hover { background: #e8eef2; color: var(--ink); }
+    .hub-tab.is-active {
+      background: var(--accent);
+      color: #fff;
+    }
+    .hub-tab-note { font-size: 12px; color: var(--ink-3); }
+
+    .ga-panel {
+      position: absolute;
+      inset: 0;
+      overflow: auto;
+      background: var(--bg);
+      padding: 22px 26px 52px;
+      z-index: 40;
+    }
+    .ga-panel[hidden] { display: none; }
+    .ga-wrap { width: min(1160px, 100%); margin: 0 auto; display: flex; flex-direction: column; gap: 16px; }
+    .ga-head {
+      background: var(--surface);
+      border: 1px solid var(--line);
+      border-radius: 11px;
+      padding: 18px 20px;
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 14px;
+      flex-wrap: wrap;
+    }
+    .ga-head h1 { margin: 4px 0 4px; font-size: 19px; }
+    .ga-head p { margin: 0; font-size: 12.5px; color: var(--ink-2); }
+    .ga-subtabs { display: flex; gap: 6px; border-bottom: 1px solid var(--line); padding-bottom: 8px; }
+    .ga-controls { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+    .ga-controls select, .ga-controls input[type="search"] {
+      border: 1px solid var(--line-strong);
+      border-radius: 6px;
+      background: var(--surface);
+      padding: 5px 9px;
+      font-size: 12.5px;
+    }
+    .ga-controls input[type="search"] { min-width: 220px; }
+    .ga-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(275px, 1fr)); gap: 12px; }
+    .ga-card {
+      background: var(--surface);
+      border: 1px solid var(--line);
+      border-radius: 9px;
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+      cursor: pointer;
+    }
+    .ga-card:hover { border-color: var(--accent); box-shadow: 0 4px 14px rgba(18, 38, 56, 0.08); }
+    .ga-thumb {
+      height: 196px;
+      background: #fafbfd;
+      border-bottom: 1px solid var(--line);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 8px;
+      overflow: hidden;
+    }
+    .ga-thumb img { max-width: 100%; max-height: 100%; object-fit: contain; display: block; }
+    .ga-body { padding: 11px 13px; display: flex; flex-direction: column; gap: 5px; font-size: 12.5px; }
+    .ga-meta { display: flex; align-items: center; justify-content: space-between; gap: 6px; flex-wrap: wrap; }
+    .ga-tag { font-size: 11px; padding: 1px 7px; border-radius: 4px; background: var(--accent-soft); color: var(--accent); }
+    .ga-cap { color: var(--ink-2); line-height: 1.45; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+    .ga-good { font-size: 11.5px; color: var(--ok-ink); background: var(--ok-bg); padding: 4px 7px; border-radius: 5px; }
+    .ga-split { display: grid; grid-template-columns: 1.25fr 1fr; gap: 14px; align-items: start; }
+    .ga-box { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 16px; }
+    .ga-box h3 { margin: 0 0 8px; font-size: 14.5px; }
+    .ga-hit { padding: 10px 0; border-bottom: 1px solid var(--line); }
+    .ga-hit:last-child { border-bottom: 0; }
+    .ga-hit-head { font-size: 11.5px; color: var(--ink-3); display: flex; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+    .ga-hit-text { margin: 5px 0 0; font-size: 13px; line-height: 1.7; white-space: pre-wrap; overflow-wrap: anywhere; }
+    dialog.ga-dlg { width: min(940px, 94vw); max-height: 90vh; padding: 18px 20px; border: 1px solid var(--line); border-radius: 10px; color: var(--ink); }
+    dialog.ga-dlg::backdrop { background: rgba(18, 38, 56, 0.42); }
+    .ga-dlg-grid { display: grid; grid-template-columns: 1.35fr 1fr; gap: 16px; margin-top: 12px; align-items: start; }
+    .ga-dlg-img { background: #fafbfd; border: 1px solid var(--line); border-radius: 7px; padding: 10px; max-height: 66vh; overflow: auto; text-align: center; }
+    .ga-dlg-img img { max-width: 100%; height: auto; display: block; margin: 0 auto; cursor: zoom-in; }
+    .ga-dlg-img img.actual { max-width: none; cursor: zoom-out; }
+    .ga-form label { display: block; margin: 9px 0; font-size: 12.5px; }
+    .ga-form select, .ga-form textarea, .ga-form input[type="text"] {
+      width: 100%;
+      margin-top: 4px;
+      border: 1px solid var(--line-strong);
+      border-radius: 6px;
+      padding: 6px 9px;
+      background: var(--surface);
+      font: inherit;
+    }
+    @media (max-width: 860px) { .ga-split, .ga-dlg-grid { grid-template-columns: 1fr; } }
+
     .toast {
       position: fixed;
       right: 16px;
@@ -913,6 +1025,9 @@
             <button type="button" class="rail-item" data-nav-view="venue" title="期刊格式">
               <span class="rail-ico">刊</span><span class="rail-text">期刊格式</span>
             </button>
+            <button type="button" class="rail-item" data-nav-view="atlas" title="参考文献学习（参考图鉴与样刊原句知识库）">
+              <span class="rail-ico">参</span><span class="rail-text">参考文献学习</span>
+            </button>
           </div>
           <div class="nav-group">
             <div class="nav-group-label">项目与资产</div>
@@ -969,6 +1084,14 @@
         <!-- Idle / Multi-Project Workspace Hub -->
         <div class="panel-wrap" id="panel-idle">
           <div class="hub-shell">
+            <div class="hub-nav-tabs">
+              <div class="hub-tab-group">
+                <button type="button" class="hub-tab is-active" id="hub-tab-projects">在研论文项目</button>
+                <button type="button" class="hub-tab" id="hub-tab-atlas">参考知识库</button>
+              </div>
+              <span class="hub-tab-note">跨论文共享的图鉴、样刊原句与长期写法知识库（进入论文后默认按目标期刊聚焦）</span>
+            </div>
+
             <div class="hub-hero">
               <div class="hub-hero-top">
                 <div>
@@ -1004,6 +1127,62 @@
             </div>
           </div>
         </div>
+
+        <!-- Global Reference Knowledge Base Overlay -->
+        <section class="ga-panel" id="panel-global-atlas" hidden aria-label="参考知识库">
+          <div class="ga-wrap">
+            <div class="ga-head">
+              <div>
+                <div class="kicker">跨论文共享 · 参考知识库</div>
+                <h1>参考图鉴与样刊知识库</h1>
+                <p id="ga-stats">正在读取参考知识库…</p>
+              </div>
+              <div style="display:flex;gap:8px;flex-wrap:wrap;">
+                <button type="button" class="btn" id="ga-reload">刷新</button>
+                <button type="button" class="btn btn-primary" id="ga-back">返回</button>
+              </div>
+            </div>
+
+            <div class="ga-subtabs" id="ga-subtabs">
+              <button type="button" class="chip is-active" data-ga-sub="figures">图鉴画廊（按图型复用）</button>
+              <button type="button" class="chip" data-ga-sub="text">样刊原文检索与写法对照本</button>
+            </div>
+
+            <div id="ga-pane-figures" style="display:flex;flex-direction:column;gap:12px;">
+              <div class="ga-controls">
+                <select id="ga-fam" aria-label="图型筛选"></select>
+                <select id="ga-venue" aria-label="期刊筛选"></select>
+                <input id="ga-q" type="search" placeholder="搜索图题、画法要点或文献名">
+                <label style="font-size:12.5px;"><input type="checkbox" id="ga-star-only"> 仅看星标精选</label>
+                <span id="ga-fig-count" style="font-size:12px;color:var(--ink-3);"></span>
+              </div>
+              <div class="ga-grid" id="ga-grid"></div>
+            </div>
+
+            <div id="ga-pane-text" hidden style="display:flex;flex-direction:column;gap:12px;">
+              <div class="ga-controls">
+                <select id="ga-t-venue" aria-label="样刊期刊"></select>
+                <select id="ga-t-sec" aria-label="章节"></select>
+                <input id="ga-t-q" type="search" placeholder="输入关键词查样刊原话（如：气候、TIMA、检出限）">
+                <button type="button" class="btn btn-primary" id="ga-t-go">检索原文</button>
+                <span id="ga-t-status" style="font-size:12px;color:var(--ink-3);"></span>
+              </div>
+              <div class="ga-split">
+                <div class="ga-box">
+                  <h3>已拆样刊原文命中（带精确页码）</h3>
+                  <div id="ga-t-hits"><p style="font-size:12.5px;color:var(--ink-3);">选择期刊/章节或输入关键词后点击“检索原文”。</p></div>
+                </div>
+                <div class="ga-box">
+                  <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px;">
+                    <h3 style="margin:0;">已沉淀的期刊写法对照本</h3>
+                    <button type="button" class="btn" id="ga-add-note">＋ 记一条写法</button>
+                  </div>
+                  <div id="ga-vnotes"></div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
 
         <!-- Scanning panel -->
         <div class="panel-wrap" id="panel-scanning" hidden>
@@ -1050,6 +1229,48 @@
       </main>
     </div>
   </div>
+
+  <!-- Global Atlas Modals -->
+  <dialog class="ga-dlg" id="ga-fig-modal">
+    <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;">
+      <strong id="ga-m-title"></strong>
+      <div style="display:flex;gap:8px;">
+        <button type="button" class="btn" id="ga-m-copy">复制图片路径</button>
+        <button type="button" class="btn" id="ga-m-close">关闭</button>
+      </div>
+    </div>
+    <div class="ga-dlg-grid">
+      <div class="ga-dlg-img">
+        <img id="ga-m-img" alt="完整图件预览">
+        <p id="ga-m-cap" style="font-size:12px;color:var(--ink-2);text-align:left;margin-top:10px;line-height:1.55;"></p>
+      </div>
+      <form class="ga-form" id="ga-m-form">
+        <label>图型归类<select id="ga-m-fam"></select></label>
+        <label><input type="checkbox" id="ga-m-star"> 设为星标精选范例</label>
+        <label>一句话结构说明<textarea id="ga-m-sum" rows="2"></textarea></label>
+        <label>值得借鉴的画法要点<textarea id="ga-m-good" rows="3"></textarea></label>
+        <label>注意避坑 / 不照搬之处<textarea id="ga-m-avoid" rows="2"></textarea></label>
+        <p id="ga-m-msg" style="font-size:12px;color:var(--ink-3);" role="status"></p>
+        <div style="margin-top:10px;"><button type="submit" class="btn btn-primary">保存到参考知识库</button></div>
+      </form>
+    </div>
+  </dialog>
+
+  <dialog class="ga-dlg" id="ga-note-modal" style="width:min(520px,94vw);">
+    <form class="ga-form" id="ga-n-form">
+      <h3 style="margin:0 0 8px;font-size:15px;">沉淀一条期刊写法结论</h3>
+      <label>期刊名<input type="text" id="ga-n-venue" required placeholder="如：古地理学报 或 Ore Geology Reviews"></label>
+      <label>适用章节<select id="ga-n-sec"></select></label>
+      <label>核查的问题<input type="text" id="ga-n-q" required placeholder="如：讨论中如何给出古气候指标范围？"></label>
+      <label>查证结论<textarea id="ga-n-find" required rows="3"></textarea></label>
+      <label>原文依据（每行一条）<textarea id="ga-n-ev" rows="2"></textarea></label>
+      <p id="ga-n-msg" style="font-size:12px;color:var(--err-ink);" role="alert"></p>
+      <div style="display:flex;gap:8px;margin-top:12px;">
+        <button type="submit" class="btn btn-primary">保存</button>
+        <button type="button" class="btn" id="ga-n-close">取消</button>
+      </div>
+    </form>
+  </dialog>
 
   <!-- Ctrl+K Command & Search Palette -->
   <div class="palette-backdrop" id="palette-backdrop" role="dialog" aria-modal="true" aria-label="全局快速跳转与检索">
@@ -1103,6 +1324,7 @@
         { view: "timeline", label: "历代脉络", group: "审阅与修改", keywords: "历史 版本 对比 待决 timeline" },
         { view: "research", label: "研究与论证", group: "证据与规范", keywords: "论断 证据 样刊 投稿 检查 research" },
         { view: "venue", label: "期刊格式", group: "证据与规范", keywords: "投稿指南 规范 核对 venue" },
+        { view: "atlas", label: "参考文献学习", group: "证据与规范", keywords: "参考文献 学习 图鉴 样刊 知识库 原句 atlas" },
         { view: "overview", label: "项目总览", group: "项目与资产", keywords: "摘要 进展 下一步 overview" },
         { view: "files", label: "文件与归档", group: "项目与资产", keywords: "目录 卫生 孤儿 归档 files" },
         { view: "learning", label: "写作经验", group: "Agent 与经验", keywords: "要求 偏好 反馈 文风 learning" },
@@ -1570,6 +1792,13 @@
         });
 
         out.push({
+          title: "打开跨论文参考知识库（全局）",
+          sub: "按图型查看全部图鉴与跨期刊样刊原句",
+          cat: "知识库",
+          search: "参考 知识库 图鉴 样刊 文献 atlas wiki",
+          run: function () { openGlobalAtlas(); }
+        });
+        out.push({
           title: "打开新的本地论文目录…",
           sub: "只读选择文件夹",
           cat: "操作",
@@ -1735,7 +1964,8 @@
         $("btn-rescan").disabled = !(s.status === "ready" || (s.status === "error" && !!s.root_path));
         $("btn-close-project").disabled = (s.status === "idle");
         $("btn-inbox").disabled = (s.status !== "ready");
-        $("workbench-rail").hidden = (s.status !== "ready");
+        $("workbench-rail").hidden = (s.status !== "ready") || globalAtlasOpen;
+        $("ga-back").textContent = (s.status === "ready" && s.name) ? ("← 返回「" + s.name + "」") : "← 返回在研论文项目";
 
         document.title = s.name
           ? (s.name + " · Scientific Project Viewer")
@@ -1812,6 +2042,7 @@
       }
 
       function openPath(pathStr) {
+        closeGlobalAtlas();
         if (!pathStr || !pathStr.trim()) {
           showToast("请输入或选择一个本地目录");
           return;
@@ -1868,6 +2099,7 @@
       }
 
       function closeProject() {
+        closeGlobalAtlas();
         closeRecentPopover();
         closeInboxDrawer();
         flushActiveFrameBeforeLeave().then(function () {
@@ -1999,6 +2231,391 @@
         }
       });
 
+      /* Global Personal Reference Atlas Layer */
+      var globalAtlasOpen = false;
+      var gaData = null;
+      var gaSub = "figures";
+      var gaCurrentFig = null;
+      var gaImgCache = new Map();
+
+      function gaFetchJson(url) {
+        return fetch(url, {
+          cache: "no-store",
+          headers: { "X-SPV-Desktop-Token": CSRF }
+        }).then(function (r) {
+          if (!r.ok) throw new Error("http_" + r.status);
+          return r.json();
+        });
+      }
+
+      function gaLoadImg(rawUrl) {
+        if (!rawUrl) return Promise.resolve("");
+        var url = rawUrl.replace(/^\/api\/atlas\/figure\//, "/api/desktop/atlas/figure/");
+        if (gaImgCache.has(url)) return Promise.resolve(gaImgCache.get(url));
+        return fetch(url, { headers: { "X-SPV-Desktop-Token": CSRF } })
+          .then(function (r) { return r.ok ? r.blob() : null; })
+          .then(function (blob) {
+            if (!blob) return "";
+            var obj = URL.createObjectURL(blob);
+            gaImgCache.set(url, obj);
+            return obj;
+          })
+          .catch(function () { return ""; });
+      }
+
+      function gaPopulateSelects() {
+        if (!gaData) return;
+        var fams = gaData.families || {};
+        var famCounts = gaData.family_counts || {};
+        var prevFam = $("ga-fam").value;
+        var prevV = $("ga-venue").value;
+        var prevTV = $("ga-t-venue").value;
+        var prevSec = $("ga-t-sec").value;
+
+        var famOpts = ['<option value="">全部图型（' + gaData.figure_count + '）</option>'];
+        var mFamOpts = [];
+        Object.keys(fams).forEach(function (k) {
+          famOpts.push('<option value="' + k + '">' + fams[k] + " (" + (famCounts[k] || 0) + ")</option>");
+          mFamOpts.push('<option value="' + k + '">' + fams[k] + " (" + k + ")</option>");
+        });
+        $("ga-fam").innerHTML = famOpts.join("");
+        $("ga-m-fam").innerHTML = mFamOpts.join("");
+        if (prevFam) $("ga-fam").value = prevFam;
+
+        var venues = Object.keys(gaData.venue_counts || {}).sort();
+        var vOpts = ['<option value="">全部期刊（' + venues.length + '）</option>'];
+        venues.forEach(function (v) {
+          var safe = v.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/"/g, "&quot;");
+          vOpts.push('<option value="' + safe + '">' + safe + " (" + gaData.venue_counts[v] + ")</option>");
+        });
+        $("ga-venue").innerHTML = vOpts.join("");
+        $("ga-t-venue").innerHTML = vOpts.join("");
+        if (prevV) $("ga-venue").value = prevV;
+        if (prevTV) $("ga-t-venue").value = prevTV;
+
+        var secs = gaData.sections || {};
+        var sOpts = ['<option value="">全部章节</option>'];
+        var nSecOpts = [];
+        Object.keys(secs).forEach(function (k) {
+          sOpts.push('<option value="' + k + '">' + secs[k] + "</option>");
+          nSecOpts.push('<option value="' + k + '">' + secs[k] + "</option>");
+        });
+        $("ga-t-sec").innerHTML = sOpts.join("");
+        $("ga-n-sec").innerHTML = nSecOpts.join("");
+        if (prevSec) $("ga-t-sec").value = prevSec;
+      }
+
+      function gaRenderFigures() {
+        if (!gaData) return;
+        var fam = $("ga-fam").value;
+        var venue = $("ga-venue").value;
+        var q = ($("ga-q").value || "").trim().toLowerCase();
+        var starOnly = $("ga-star-only").checked;
+        var terms = q ? q.split(/\s+/).filter(Boolean) : [];
+        var fams = gaData.families || {};
+
+        var list = (gaData.figures || []).filter(function (f) {
+          if (fam && f.family !== fam) return false;
+          if (venue && f.venue !== venue) return false;
+          if (starOnly && !f.starred) return false;
+          if (terms.length) {
+            var blob = [f.label, f.caption, f.summary, f.good_for, f.avoid, f.source_filename, f.venue, f.family].join(" ").toLowerCase();
+            if (!terms.every(function (t) { return blob.indexOf(t) >= 0; })) return false;
+          }
+          return true;
+        });
+
+        $("ga-fig-count").textContent = "显示 " + list.length + " / " + (gaData.figures || []).length + " 张图";
+        var grid = $("ga-grid");
+        grid.innerHTML = "";
+        if (!list.length) {
+          var empty = document.createElement("div");
+          empty.style.cssText = "grid-column:1/-1;padding:36px;text-align:center;background:#fff;border:1px dashed var(--line-strong);border-radius:9px;color:var(--ink-3);font-size:12.5px;";
+          empty.textContent = "暂无匹配图件。可调整筛选或用 scientific-reference-atlas 将参考 PDF 入库。";
+          grid.appendChild(empty);
+          return;
+        }
+
+        list.slice(0, 60).forEach(function (fig) {
+          var card = document.createElement("article");
+          card.className = "ga-card";
+
+          var thumb = document.createElement("div");
+          thumb.className = "ga-thumb";
+          thumb.innerHTML = '<span style="font-size:12px;color:var(--ink-3);">加载中…</span>';
+          card.appendChild(thumb);
+
+          var body = document.createElement("div");
+          body.className = "ga-body";
+          var meta = document.createElement("div");
+          meta.className = "ga-meta";
+          var strong = document.createElement("strong");
+          strong.textContent = (fig.starred ? "★ " : "") + (fig.label || "图");
+          var subVenue = document.createElement("span");
+          subVenue.style.cssText = "font-size:11px;color:var(--ink-3);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:56%;";
+          subVenue.textContent = fig.venue || "";
+          meta.appendChild(strong);
+          meta.appendChild(subVenue);
+          body.appendChild(meta);
+
+          card.appendChild(body);
+          card.addEventListener("click", function () { gaOpenFigModal(fig); });
+          grid.appendChild(card);
+
+          if (fig.image_url) {
+            gaLoadImg(fig.image_url).then(function (obj) {
+              if (!thumb.isConnected) return;
+              if (obj) {
+                var img = document.createElement("img");
+                img.src = obj;
+                img.alt = fig.label || "figure";
+                thumb.innerHTML = "";
+                thumb.appendChild(img);
+              } else {
+                thumb.innerHTML = '<span style="font-size:12px;color:var(--ink-3);">图片不可用</span>';
+              }
+            });
+          }
+        });
+      }
+
+      function gaOpenFigModal(fig) {
+        gaCurrentFig = fig;
+        $("ga-m-title").textContent = (fig.venue ? fig.venue + " · " : "") + (fig.label || "") + " (p" + (fig.pdf_page || "?") + ") · " + (fig.source_filename || "");
+        $("ga-m-cap").textContent = String(fig.caption || "").replace(/\s+/g, " ");
+        $("ga-m-fam").value = fig.family || "unclassified";
+        $("ga-m-star").checked = !!fig.starred;
+        $("ga-m-sum").value = fig.summary || "";
+        $("ga-m-good").value = fig.good_for || "";
+        $("ga-m-avoid").value = fig.avoid || "";
+        $("ga-m-msg").textContent = "";
+        var imgEl = $("ga-m-img");
+        imgEl.classList.remove("actual");
+        imgEl.src = "";
+        $("ga-fig-modal").showModal();
+        if (fig.image_url) {
+          gaLoadImg(fig.image_url).then(function (obj) {
+            if (obj && gaCurrentFig === fig) imgEl.src = obj;
+          });
+        }
+      }
+
+      function gaRenderVenueNotes() {
+        if (!gaData) return;
+        var notes = gaData.venue_notes || [];
+        var filterVenue = $("ga-t-venue").value;
+        var rows = filterVenue ? notes.filter(function (n) { return n.venue === filterVenue; }) : notes;
+        var box = $("ga-vnotes");
+        box.innerHTML = "";
+        if (!rows.length) {
+          box.innerHTML = '<p style="font-size:12.5px;color:var(--ink-3);">暂无已沉淀的写法对照。检索左侧原文后可直接保存，供所有论文项目复用。</p>';
+          return;
+        }
+        rows.forEach(function (n) {
+          var div = document.createElement("div");
+          div.className = "ga-hit";
+          var head = document.createElement("div");
+          head.className = "ga-hit-head";
+          var strong = document.createElement("strong");
+          strong.textContent = n.venue + " · " + ((gaData.sections || {})[n.section] || n.section);
+          var nid = document.createElement("span");
+          nid.textContent = n.note_id || "";
+          head.appendChild(strong);
+          head.appendChild(nid);
+          div.appendChild(head);
+
+          var qEl = document.createElement("div");
+          qEl.style.cssText = "margin-top:4px;font-weight:600;font-size:13px;";
+          qEl.textContent = n.question || "";
+          div.appendChild(qEl);
+
+          var fEl = document.createElement("div");
+          fEl.className = "ga-hit-text";
+          fEl.textContent = n.finding || "";
+          div.appendChild(fEl);
+
+          if (n.evidence && n.evidence.length) {
+            var evEl = document.createElement("div");
+            evEl.style.cssText = "margin-top:4px;font-size:11.5px;color:var(--ink-3);";
+            evEl.textContent = "依据：" + n.evidence.join("；");
+            div.appendChild(evEl);
+          }
+          box.appendChild(div);
+        });
+      }
+
+      function gaRunTextSearch() {
+        var venue = $("ga-t-venue").value;
+        var sec = $("ga-t-sec").value;
+        var q = ($("ga-t-q").value || "").trim();
+        $("ga-t-status").textContent = "检索中…";
+        var params = new URLSearchParams({ venue: venue, section: sec, q: q, limit: "25" });
+        gaFetchJson("/api/desktop/atlas/text?" + params.toString()).then(function (data) {
+          $("ga-t-status").textContent = "检索 " + data.papers_searched + " 篇 → 命中 " + data.hit_count + " 段";
+          var box = $("ga-t-hits");
+          box.innerHTML = "";
+          if (!data.hits || !data.hits.length) {
+            box.innerHTML = '<p style="font-size:12.5px;color:var(--ink-3);">未找到匹配段落，可放宽章节或更换关键词。</p>';
+            return;
+          }
+          data.hits.forEach(function (h) {
+            var div = document.createElement("div");
+            div.className = "ga-hit";
+            var head = document.createElement("div");
+            head.className = "ga-hit-head";
+            var left = document.createElement("span");
+            left.textContent = (h.venue || "未标期刊") + " · " + (h.source_filename || "");
+            var right = document.createElement("span");
+            right.textContent = (h.heading || h.section_key || "") + " · p" + String(h.pdf_page || "?");
+            head.appendChild(left);
+            head.appendChild(right);
+            div.appendChild(head);
+
+            var txt = document.createElement("div");
+            txt.className = "ga-hit-text";
+            txt.textContent = h.text || "";
+            div.appendChild(txt);
+
+            var actWrap = document.createElement("div");
+            actWrap.style.marginTop = "6px";
+            var btn = document.createElement("button");
+            btn.type = "button";
+            btn.className = "btn";
+            btn.style.cssText = "font-size:11.5px;padding:3px 8px;";
+            btn.textContent = "以此为依据记一条写法";
+            btn.addEventListener("click", function () {
+              $("ga-n-venue").value = h.venue || "";
+              $("ga-n-sec").value = h.section_key || "other";
+              $("ga-n-q").value = q ? ("关于“" + q + "”的写法") : "";
+              $("ga-n-find").value = "";
+              $("ga-n-ev").value = (h.source_filename || "") + " p" + h.pdf_page + " (" + (h.heading || h.section_key) + ")";
+              $("ga-n-msg").textContent = "";
+              $("ga-note-modal").showModal();
+            });
+            actWrap.appendChild(btn);
+            div.appendChild(actWrap);
+            box.appendChild(div);
+          });
+        }).catch(function () {
+          $("ga-t-status").textContent = "检索失败";
+        });
+      }
+
+      function gaRefresh() {
+        $("ga-stats").textContent = "正在读取参考知识库…";
+        return gaFetchJson("/api/desktop/atlas").then(function (data) {
+          gaData = data;
+          var vCnt = Object.keys(data.venue_counts || {}).length;
+          $("ga-stats").textContent = "共沉淀 " + data.paper_count + " 篇文献 · " + vCnt + " 本期刊 · " + data.figure_count + " 张参考图件";
+          gaPopulateSelects();
+          gaRenderFigures();
+          gaRenderVenueNotes();
+        }).catch(function () {
+          $("ga-stats").textContent = "无法读取本地参考知识库";
+        });
+      }
+
+      function openGlobalAtlas() {
+        closeRecentPopover();
+        closeInboxDrawer();
+        globalAtlasOpen = true;
+        $("panel-global-atlas").hidden = false;
+        $("workbench-rail").hidden = true;
+        var s = currentState.session || {};
+        $("ga-back").textContent = (s.status === "ready" && s.name) ? ("← 返回「" + s.name + "」") : "← 返回在研论文项目";
+        if (!gaData) gaRefresh();
+      }
+
+      function closeGlobalAtlas() {
+        globalAtlasOpen = false;
+        $("panel-global-atlas").hidden = true;
+        var s = currentState.session || {};
+        $("workbench-rail").hidden = (s.status !== "ready");
+      }
+
+      $("hub-tab-atlas").addEventListener("click", openGlobalAtlas);
+      $("hub-tab-projects").addEventListener("click", closeGlobalAtlas);
+      $("ga-back").addEventListener("click", closeGlobalAtlas);
+      $("ga-reload").addEventListener("click", gaRefresh);
+
+      $("ga-subtabs").addEventListener("click", function (ev) {
+        var btn = ev.target.closest("button[data-ga-sub]");
+        if (!btn) return;
+        gaSub = btn.getAttribute("data-ga-sub") || "figures";
+        $("ga-subtabs").querySelectorAll("button").forEach(function (b) {
+          b.classList.toggle("is-active", b === btn);
+        });
+        $("ga-pane-figures").hidden = (gaSub !== "figures");
+        $("ga-pane-text").hidden = (gaSub !== "text");
+      });
+      $("ga-fam").addEventListener("change", gaRenderFigures);
+      $("ga-venue").addEventListener("change", gaRenderFigures);
+      $("ga-star-only").addEventListener("change", gaRenderFigures);
+      $("ga-q").addEventListener("input", gaRenderFigures);
+      $("ga-t-venue").addEventListener("change", gaRenderVenueNotes);
+      $("ga-t-go").addEventListener("click", gaRunTextSearch);
+      $("ga-t-q").addEventListener("keydown", function (ev) {
+        if (ev.key === "Enter") { ev.preventDefault(); gaRunTextSearch(); }
+      });
+
+      $("ga-m-close").addEventListener("click", function () { $("ga-fig-modal").close(); });
+      $("ga-m-img").addEventListener("click", function (ev) { ev.target.classList.toggle("actual"); });
+      $("ga-m-copy").addEventListener("click", function () {
+        if (!gaCurrentFig || !gaCurrentFig.abs_path) return;
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          navigator.clipboard.writeText(gaCurrentFig.abs_path).then(function () {
+            $("ga-m-msg").textContent = "已复制本地 PNG 路径，可直接发给绘图/写作 Agent。";
+          });
+        }
+      });
+      $("ga-m-form").addEventListener("submit", function (ev) {
+        ev.preventDefault();
+        if (!gaCurrentFig) return;
+        $("ga-m-msg").textContent = "保存中…";
+        postJson("/api/desktop/atlas", {
+          action: "annotate_figure",
+          paper_id: gaCurrentFig.paper_id,
+          figure_id: gaCurrentFig.figure_id,
+          family: $("ga-m-fam").value,
+          starred: $("ga-m-star").checked,
+          summary: $("ga-m-sum").value,
+          good_for: $("ga-m-good").value,
+          avoid: $("ga-m-avoid").value
+        }).then(function () {
+          $("ga-m-msg").textContent = "已保存到参考知识库。";
+          return gaRefresh();
+        }).catch(function () {
+          $("ga-m-msg").textContent = "保存失败，请刷新后重试。";
+        });
+      });
+
+      $("ga-add-note").addEventListener("click", function () {
+        $("ga-n-venue").value = $("ga-t-venue").value || "";
+        $("ga-n-sec").value = $("ga-t-sec").value || "discussion";
+        $("ga-n-q").value = "";
+        $("ga-n-find").value = "";
+        $("ga-n-ev").value = "";
+        $("ga-n-msg").textContent = "";
+        $("ga-note-modal").showModal();
+      });
+      $("ga-n-close").addEventListener("click", function () { $("ga-note-modal").close(); });
+      $("ga-n-form").addEventListener("submit", function (ev) {
+        ev.preventDefault();
+        postJson("/api/desktop/atlas", {
+          action: "save_venue_note",
+          venue: $("ga-n-venue").value,
+          section: $("ga-n-sec").value,
+          question: $("ga-n-q").value,
+          finding: $("ga-n-find").value,
+          evidence: $("ga-n-ev").value
+        }).then(function () {
+          $("ga-note-modal").close();
+          return gaRefresh();
+        }).catch(function () {
+          $("ga-n-msg").textContent = "保存失败，请检查必填项。";
+        });
+      });
+
       // Core buttons
       $("btn-open-dir").addEventListener("click", pickFolderAndOpen);
       $("btn-welcome-pick").addEventListener("click", pickFolderAndOpen);
@@ -2054,6 +2671,7 @@
         if (ev.key === "Escape") {
           if ($("palette-backdrop").classList.contains("is-open")) closePalette();
           else if ($("inbox-drawer").classList.contains("is-open")) closeInboxDrawer();
+          else if (globalAtlasOpen) closeGlobalAtlas();
           else closeRecentPopover();
         }
       });

@@ -19,6 +19,8 @@ import mimetypes
 import os
 import re
 import secrets
+import subprocess
+import sys
 import tempfile
 import threading
 import time
@@ -30,6 +32,7 @@ from learning import Library
 import academic_bridge as bridge
 from project_overview import overview
 from research import research
+import reference_atlas as atlas
 from venue_format import preview, read_venue
 
 MAX_POST_BYTES = 512 * 1024
@@ -45,6 +48,31 @@ def is_path_within(path: Path, root: Path) -> bool:
         r_res = os.path.normcase(str(root.resolve()))
         return os.path.commonpath([p_res, r_res]) == r_res
     except (OSError, ValueError):
+        return False
+
+
+def resolve_project_file(root: Path, rel_path: str) -> Path | None:
+    """Resolve a relative path strictly to an existing file inside project root."""
+    raw = str(rel_path or "").strip().replace("\\", "/")
+    if not raw or raw.startswith("/") or re.match(r"^[A-Za-z]:", raw):
+        return None
+    cand = (root / raw).resolve()
+    if not is_path_within(cand, root) or not cand.is_file():
+        return None
+    return cand
+
+
+def reveal_in_file_manager(target: Path) -> bool:
+    """Open the OS file manager highlighting target (read-only UI action, never shell=True)."""
+    try:
+        if sys.platform.startswith("win"):
+            subprocess.Popen(["explorer.exe", f"/select,{str(target)}"])
+        elif sys.platform == "darwin":
+            subprocess.Popen(["open", "-R", str(target)])
+        else:
+            subprocess.Popen(["xdg-open", str(target.parent)])
+        return True
+    except OSError:
         return False
 
 
@@ -377,6 +405,7 @@ class LiveWorkbenchState:
                     path.read_text(encoding="utf-8") for path in (
                         module, module.with_name("overview.js"), module.with_name("research.js"),
                         module.with_name("academic.js"), module.with_name("agent_review.js"),
+                        module.with_name("atlas.js"),
                     )
                 ))
             safe_json = json.dumps(payload, ensure_ascii=False).replace("</", "<\\/")
@@ -684,12 +713,40 @@ def create_live_server(state: LiveWorkbenchState, port: int = 0) -> http.server.
                     self._send_json(404, {"error": "page_unavailable"})
                 return
 
-            if path in ("/api/overview", "/api/research", "/api/academic"):
+            if path.startswith("/api/atlas/figure/"):
+                if self.headers.get("X-SPV-Token") != state.csrf_token:
+                    self._send_json(403, {"error": "invalid_csrf_token"})
+                    return
+                image = atlas.figure_image(path[len("/api/atlas/figure/"):])
+                if image:
+                    self._send_bytes(200, image, "image/png")
+                else:
+                    self._send_json(404, {"error": "figure_unavailable"})
+                return
+
+            if path == "/api/atlas/text":
+                if self.headers.get("X-SPV-Token") != state.csrf_token:
+                    self._send_json(403, {"error": "invalid_csrf_token"})
+                    return
+                qs = urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query)
+                venue_q = (qs.get("venue") or [""])[0]
+                section_q = (qs.get("section") or [""])[0]
+                text_q = (qs.get("q") or [""])[0]
+                try:
+                    lim = int((qs.get("limit") or ["20"])[0])
+                except ValueError:
+                    lim = 20
+                self._send_json(200, atlas.search_text(venue=venue_q, section=section_q, q=text_q, limit=lim))
+                return
+
+            if path in ("/api/overview", "/api/research", "/api/academic", "/api/atlas"):
                 if self.headers.get("X-SPV-Token") != state.csrf_token:
                     self._send_json(403, {"error": "invalid_csrf_token"})
                     return
                 if path == "/api/academic":
                     self._send_json(200, bridge.dashboard(state.root))
+                elif path == "/api/atlas":
+                    self._send_json(200, atlas.dashboard())
                 elif path == "/api/research":
                     _, snapshot, _ = state.get_snapshot(force=False)
                     self._send_json(200, research(state.root, snapshot["manuscripts"]))
@@ -777,7 +834,7 @@ def create_live_server(state: LiveWorkbenchState, port: int = 0) -> http.server.
                 return
 
             path = self.path.split("?", 1)[0]
-            if path not in ("/api/comments", "/api/drafts", "/api/learning", "/api/academic"):
+            if path not in ("/api/comments", "/api/drafts", "/api/learning", "/api/academic", "/api/atlas", "/api/reveal"):
                 self._send_json(404, {"error": "not_found"}, close=True)
                 return
 
@@ -812,6 +869,33 @@ def create_live_server(state: LiveWorkbenchState, port: int = 0) -> http.server.
                 self._send_json(400, {"error": "invalid_json"})
                 return
 
+            if path == "/api/reveal":
+                if not isinstance(body, dict):
+                    self._send_json(400, {"error": "invalid_reveal_request"})
+                    return
+                target = resolve_project_file(state.root, str(body.get("rel_path") or ""))
+                if target is None:
+                    self._send_json(404, {"error": "file_not_found"})
+                    return
+                if not reveal_in_file_manager(target):
+                    self._send_json(500, {"error": "reveal_failed"})
+                    return
+                self._send_json(200, {"ok": True, "rel_path": target.relative_to(state.root).as_posix()})
+                return
+            if path == "/api/atlas":
+                try:
+                    if not isinstance(body, dict):
+                        raise ValueError()
+                    action = str(body.get("action") or "")
+                    if action == "annotate_figure":
+                        self._send_json(200, atlas.annotate_figure(body))
+                    elif action == "save_venue_note":
+                        self._send_json(200, atlas.save_venue_note(body))
+                    else:
+                        raise ValueError("unknown_action")
+                except (ValueError, OSError, KeyError, TypeError, FileNotFoundError):
+                    self._send_json(400, {"error": "invalid_atlas_request"})
+                return
             if path == "/api/academic":
                 try:
                     if not isinstance(body, dict):

@@ -17,6 +17,7 @@ import mimetypes
 import os
 import posixpath
 import re
+import struct
 import subprocess
 import sys
 import tempfile
@@ -351,6 +352,11 @@ class FigureItem:
     versions: list[FigureVersion] = dataclasses.field(default_factory=list)
     embedded: bool = False
     caption_text: str = ""
+    width: int = 0
+    height: int = 0
+    dpi: int = 0
+    low_res: bool = False
+    related_files: list[dict[str, Any]] = dataclasses.field(default_factory=list)
 
 
 @dataclasses.dataclass
@@ -3060,8 +3066,12 @@ def collect_figures(
     for item in result:
         if item.embedded:
             continue
-        # Always discover _history snapshots even when current figure exceeds preview size limit
-        item.versions = collect_figure_versions(root, item, skip_image_embed=skip_image_embed)
+        w_px, h_px, dpi_v = _read_image_dimensions(item.abs_path)
+        item.width, item.height, item.dpi = w_px, h_px, dpi_v
+        item.low_res = bool((w_px and w_px < 900) or (0 < dpi_v < 250))
+        # Always discover _history snapshots (including legacy archives and older same-figure files)
+        item.versions = collect_figure_versions(root, item, entries=entries, skip_image_embed=skip_image_embed)
+        item.related_files = collect_figure_related_files(root, item, entries)
         if not item.previewable:
             continue
         if skip_image_embed:
@@ -3103,6 +3113,85 @@ def collect_figures(
     return result, diagnostics
 
 
+def _read_image_dimensions(path: Path) -> tuple[int, int, int]:
+    """Read (width, height, dpi) from PNG/JPEG headers using Python stdlib only."""
+    ext = path.suffix.lower()
+    if ext not in {".png", ".jpg", ".jpeg"}:
+        return 0, 0, 0
+    try:
+        with path.open("rb") as fh:
+            head = fh.read(65536)
+    except OSError:
+        return 0, 0, 0
+    if ext == ".png" and len(head) >= 24 and head[:8] == b"\x89PNG\r\n\x1a\n":
+        try:
+            w, h = struct.unpack(">II", head[16:24])
+        except struct.error:
+            return 0, 0, 0
+        dpi = 0
+        pos = 8
+        while pos + 8 <= len(head):
+            try:
+                clen = struct.unpack(">I", head[pos : pos + 4])[0]
+            except struct.error:
+                break
+            ctype = head[pos + 4 : pos + 8]
+            cdata_end = pos + 8 + clen
+            if ctype == b"pHYs" and clen == 9 and cdata_end <= len(head):
+                ppu_x, _ppu_y, unit = struct.unpack(">IIB", head[pos + 8 : cdata_end])
+                if unit == 1 and ppu_x > 0:
+                    dpi = int(round(ppu_x * 0.0254))
+                break
+            if ctype == b"IDAT" or cdata_end + 4 > len(head):
+                break
+            pos = cdata_end + 4
+        return int(w), int(h), dpi
+    if ext in {".jpg", ".jpeg"} and len(head) >= 4 and head[:2] == b"\xff\xd8":
+        w, h, dpi = 0, 0, 0
+        pos = 2
+        while pos + 4 <= len(head):
+            if head[pos] != 0xFF:
+                pos += 1
+                continue
+            while pos < len(head) and head[pos] == 0xFF:
+                pos += 1
+            if pos >= len(head):
+                break
+            marker = head[pos]
+            pos += 1
+            if marker in (0xD8, 0xD9, 0x01) or (0xD0 <= marker <= 0xD7):
+                continue
+            if pos + 2 > len(head):
+                break
+            seg_len = struct.unpack(">H", head[pos : pos + 2])[0]
+            if seg_len < 2 or pos + seg_len > len(head):
+                break
+            seg = head[pos + 2 : pos + seg_len]
+            if marker == 0xE0 and len(seg) >= 12 and seg[:5] == b"JFIF\x00":
+                units = seg[7]
+                xd = struct.unpack(">H", seg[8:10])[0]
+                if units == 1 and xd > 0:
+                    dpi = int(xd)
+                elif units == 2 and xd > 0:
+                    dpi = int(round(xd * 2.54))
+            elif marker in (0xC0, 0xC1, 0xC2, 0xC3) and len(seg) >= 5:
+                h, w = struct.unpack(">HH", seg[1:5])
+                if w and h:
+                    break
+            pos += seg_len
+        return int(w), int(h), dpi
+    return 0, 0, 0
+
+
+_FIG_VER_NUM_RE = re.compile(r"(?:^|[_\-\s])v(\d{1,3})(?:[_\-\s.]|$)", re.IGNORECASE)
+_VECTOR_SOURCE_EXTS = {".svg", ".pdf", ".eps", ".tif", ".tiff", ".cdr", ".ai", ".psd"}
+_PLOT_SCRIPT_EXTS = {".py", ".r", ".m"}
+_DATA_FILE_REF_RE = re.compile(
+    r"""['"]([^'"\r\n]{2,120}\.(?:csv|xlsx|xls|tsv|txt|json|parquet))['"]""",
+    re.IGNORECASE,
+)
+
+
 def _format_figure_version_label(path: Path) -> str:
     stem = path.stem
     m = re.match(r"^(v\d{1,3})[_-](\d{4})(\d{2})(\d{2})(?:[_-](\d{2})(\d{2}))?", stem, re.IGNORECASE)
@@ -3112,25 +3201,89 @@ def _format_figure_version_label(path: Path) -> str:
     m2 = re.match(r"^(\d{4})(\d{2})(\d{2})[_-](\d{2})(\d{2})", stem)
     if m2:
         return f"{m2.group(1)}-{m2.group(2)}-{m2.group(3)} {m2.group(4)}:{m2.group(5)}"
+    mv = _FIG_VER_NUM_RE.search(stem)
+    if mv:
+        try:
+            dstr = dt.datetime.fromtimestamp(path.stat().st_mtime).strftime("%m-%d")
+        except OSError:
+            dstr = ""
+        return f"v{int(mv.group(1))}" + (f" · {dstr}" if dstr else "")
     return stem
+
+
+def _version_sort_key(path: Path) -> tuple[int, float, str]:
+    mv = _FIG_VER_NUM_RE.search(path.stem)
+    vnum = int(mv.group(1)) if mv else -1
+    try:
+        mt = path.stat().st_mtime
+    except OSError:
+        mt = 0.0
+    return (vnum, mt, path.name)
 
 
 def collect_figure_versions(
     root: Path,
     item: FigureItem,
-    max_versions: int = 6,
+    max_versions: int = 24,
     skip_image_embed: bool = False,
+    entries: list[FileEntry] | None = None,
 ) -> list[FigureVersion]:
-    hist_dir = item.abs_path.parent / "_history" / item.abs_path.stem
-    if not hist_dir.is_dir() or not is_path_within(hist_dir, root):
+    cur_res = os.path.normcase(str(item.abs_path.resolve()))
+    snaps_by_path: dict[str, Path] = {}
+
+    def add_snap(p: Path) -> None:
+        if not p.is_file() or p.suffix.lower() not in {".png", ".jpg", ".jpeg", ".webp"}:
+            return
+        if not is_path_within(p, root):
+            return
+        norm = os.path.normcase(str(p.resolve()))
+        if norm == cur_res or norm in snaps_by_path:
+            return
+        snaps_by_path[norm] = p
+
+    # 1. Classic exact-stem snapshot directory: <fig_dir>/_history/<stem>/*
+    exact_hist = item.abs_path.parent / "_history" / item.abs_path.stem
+    if exact_hist.is_dir() and is_path_within(exact_hist, root):
+        for p in exact_hist.iterdir():
+            add_snap(p)
+
+    # 2. Broader figure-label history discovery inside <fig_dir>/_history/** and <root>/_history/**
+    is_numbered_fig = item.label.startswith("Fig.") or item.label == "GA"
+    if is_numbered_fig:
+        hist_roots: list[Path] = []
+        for cand_dir in (item.abs_path.parent / "_history", item.abs_path.parent.parent / "_history", root / "_history"):
+            if cand_dir.is_dir() and is_path_within(cand_dir, root) and cand_dir not in hist_roots:
+                hist_roots.append(cand_dir)
+        for hroot in hist_roots:
+            for dirpath, dirnames, filenames in os.walk(hroot, followlinks=False):
+                dp = Path(dirpath)
+                rel_depth = len(dp.relative_to(hroot).parts)
+                if rel_depth >= 3:
+                    dirnames[:] = []
+                for fn in filenames:
+                    p = dp / fn
+                    if p.suffix.lower() not in {".png", ".jpg", ".jpeg", ".webp"}:
+                        continue
+                    parsed = parse_figure_label(p.name)
+                    if parsed and parsed[0] == item.label:
+                        add_snap(p)
+
+        # 3. Same-directory older version files for the same figure label (e.g. Fig1_v37.png alongside Fig1_v39.png)
+        if entries:
+            parent_norm = os.path.normcase(str(item.abs_path.parent.resolve()))
+            for e in entries:
+                if e.ext not in {".png", ".jpg", ".jpeg", ".webp"}:
+                    continue
+                if os.path.normcase(str(e.abs_path.parent.resolve())) != parent_norm:
+                    continue
+                parsed = parse_figure_label(e.name)
+                if parsed and parsed[0] == item.label:
+                    add_snap(e.abs_path)
+
+    if not snaps_by_path:
         return []
-    snaps = [
-        p for p in hist_dir.iterdir()
-        if p.is_file()
-        and p.suffix.lower() in {".png", ".jpg", ".jpeg", ".webp"}
-        and is_path_within(p, root)
-    ]
-    snaps.sort(key=lambda p: (p.stat().st_mtime, p.name), reverse=True)
+
+    snaps = sorted(snaps_by_path.values(), key=_version_sort_key, reverse=True)
     versions: list[FigureVersion] = []
     for idx, spath in enumerate(snaps[:max_versions]):
         st = spath.stat()
@@ -3157,6 +3310,218 @@ def collect_figure_versions(
             )
         )
     return versions
+
+
+def collect_figure_related_files(
+    root: Path,
+    item: FigureItem,
+    entries: list[FileEntry],
+) -> list[dict[str, Any]]:
+    """Find real, verifiable companion vector/project files, plotting scripts, and script-read datasets."""
+    cur_norm = os.path.normcase(str(item.abs_path.resolve()))
+    cur_parent = os.path.normcase(str(item.abs_path.parent.resolve()))
+    cur_stem_low = item.abs_path.stem.lower()
+    base_stem = re.sub(r"[_\-\s]*v\d{1,3}$", "", cur_stem_low, flags=re.IGNORECASE)
+    is_numbered = item.label.startswith("Fig.") or item.label == "GA"
+
+    vectors: list[tuple[tuple[int, float], dict[str, Any]]] = []
+    for e in entries:
+        if e.ext not in _VECTOR_SOURCE_EXTS:
+            continue
+        if _path_has_excluded_fig_dir(e.rel_path):
+            continue
+        enorm = os.path.normcase(str(e.abs_path.resolve()))
+        if enorm == cur_norm or not is_path_within(e.abs_path, root):
+            continue
+        same_dir = os.path.normcase(str(e.abs_path.parent.resolve())) == cur_parent
+        e_stem = e.stem.lower()
+        matched = False
+        if e_stem == cur_stem_low or (base_stem and len(base_stem) >= 4 and re.sub(r"[_\-\s]*v\d{1,3}$", "", e_stem) == base_stem):
+            matched = True
+        elif is_numbered:
+            parsed = parse_figure_label(e.name)
+            if parsed and parsed[0] == item.label:
+                matched = True
+        if not matched:
+            continue
+        kind = "source" if e.ext in {".cdr", ".ai", ".psd"} else "vector"
+        stale = (e.mtime + 60.0) < item.mtime
+        vectors.append(
+            (
+                (2 if same_dir and e_stem == cur_stem_low else (1 if same_dir else 0), e.mtime),
+                {
+                    "kind": kind,
+                    "ext": e.ext.lstrip(".").upper(),
+                    "name": e.name,
+                    "rel_path": e.rel_path,
+                    "mtime": format_mtime(e.mtime),
+                    "size": format_size(e.size),
+                    "stale": stale,
+                },
+            )
+        )
+    # Keep newest per extension to avoid cluttering with redundant copies
+    vectors.sort(key=lambda x: x[0], reverse=True)
+    picked_vec: list[dict[str, Any]] = []
+    seen_ext: set[str] = set()
+    for _, rec in vectors:
+        if rec["ext"] in seen_ext:
+            continue
+        seen_ext.add(rec["ext"])
+        picked_vec.append(rec)
+        if len(picked_vec) >= 4:
+            break
+
+    # Build figure-specific script search patterns (strict enough to avoid false positives)
+    fig_tokens: list[str] = [item.abs_path.name.lower(), cur_stem_low]
+    if base_stem and len(base_stem) >= 6:
+        fig_tokens.append(base_stem)
+    fig_num_re: re.Pattern[str] | None = None
+    m_fnum = re.fullmatch(r"Fig\.\s*(S?)(\d+)([a-z]?)", item.label)
+    if m_fnum:
+        s_flag, num_s, pan_s = m_fnum.group(1), m_fnum.group(2), m_fnum.group(3)
+        fig_num_re = re.compile(
+            rf"(?:fig(?:ure)?[_\-\s]*{s_flag}0?{num_s}{pan_s}(?=[_\-\s.\"'/]|$))",
+            re.IGNORECASE,
+        )
+
+    entries_by_name: dict[str, FileEntry] = {}
+    entries_by_rel: dict[str, FileEntry] = {}
+    for e in entries:
+        entries_by_rel[e.rel_path.lower()] = e
+        if e.name.lower() not in entries_by_name:
+            entries_by_name[e.name.lower()] = e
+
+    scripts_out: list[dict[str, Any]] = []
+    data_out: list[dict[str, Any]] = []
+    seen_data: set[str] = set()
+    for e in entries:
+        if e.ext not in _PLOT_SCRIPT_EXTS or e.size > 256 * 1024:
+            continue
+        low_rel = e.rel_path.lower()
+        if any(seg in low_rel.split("/") for seg in ("_history", "tests", "__pycache__", ".git", "node_modules")):
+            continue
+        if not is_path_within(e.abs_path, root):
+            continue
+        try:
+            txt = e.abs_path.read_text(encoding="utf-8", errors="ignore")
+        except OSError:
+            continue
+        txt_low = txt.lower()
+        hit = any(tok in txt_low for tok in fig_tokens if tok)
+        if not hit and fig_num_re is not None:
+            # Match script filename or explicit save/export statement referencing this figure number
+            if fig_num_re.search(e.name) or (
+                fig_num_re.search(txt) and re.search(r"(?:savefig|ggsave|write_image|export|svg|png|pdf)", txt_low)
+            ):
+                hit = True
+        if not hit:
+            continue
+        scripts_out.append(
+            {
+                "kind": "script",
+                "ext": e.ext.lstrip(".").upper(),
+                "name": e.name,
+                "rel_path": e.rel_path,
+                "mtime": format_mtime(e.mtime),
+                "size": format_size(e.size),
+                "stale": False,
+            }
+        )
+        # Extract real dataset files referenced inside matched plotting script
+        for dm in _DATA_FILE_REF_RE.finditer(txt):
+            raw_ref = dm.group(1).replace("\\", "/").lstrip("./")
+            found_e = entries_by_rel.get(raw_ref.lower()) or entries_by_name.get(Path(raw_ref).name.lower())
+            if found_e and found_e.rel_path not in seen_data and is_path_within(found_e.abs_path, root):
+                seen_data.add(found_e.rel_path)
+                data_out.append(
+                    {
+                        "kind": "data",
+                        "ext": found_e.ext.lstrip(".").upper(),
+                        "name": found_e.name,
+                        "rel_path": found_e.rel_path,
+                        "mtime": format_mtime(found_e.mtime),
+                        "size": format_size(found_e.size),
+                        "stale": False,
+                    }
+                )
+        if len(scripts_out) >= 3:
+            break
+
+    return picked_vec + scripts_out + data_out[:4]
+
+
+def _extract_figure_manuscript_links(
+    figures: list[FigureItem],
+    manuscripts_payload: list[dict[str, Any]],
+) -> tuple[dict[str, str], dict[str, list[dict[str, Any]]]]:
+    """Extract caption text and clickable section/paragraph citations from active manuscript sections."""
+    captions: dict[str, str] = {f.label: f.caption_text for f in figures if f.caption_text}
+    refs: dict[str, list[dict[str, Any]]] = {f.label: [] for f in figures}
+    if not manuscripts_payload or not figures:
+        return captions, refs
+
+    sections = manuscripts_payload[0].get("sections") or []
+    fig_labels = {f.label for f in figures}
+    cap_scores: dict[str, int] = {k: 4 for k in captions}
+    sec_buckets: dict[tuple[str, str], dict[str, Any]] = {}
+
+    for sec in sections:
+        sec_id = str(sec.get("id") or "")
+        sec_title = str(sec.get("heading") or "")
+        if _TOC_SEC_RE.search(sec_title):
+            continue
+        for p in sec.get("paragraphs") or []:
+            if p.get("kind") == "delete":
+                continue
+            text = str(p.get("plain") or "").strip()
+            if not text:
+                continue
+            p_idx = int(p.get("idx", 0))
+            # 1. Check formal caption match
+            cap_hit = _match_caption_candidate(text)
+            cap_label = ""
+            if cap_hit:
+                cap_tail, cap_m = cap_hit
+                fl, _ = _figure_label_from_match(cap_m)
+                if fl in fig_labels:
+                    sc = _score_figure_caption(cap_tail, cap_m, sec_is_toc=False, expected_caption=captions.get(fl, ""))
+                    if sc >= 1:
+                        cap_label = fl
+                        if sc > cap_scores.get(fl, 0) or (sc == cap_scores.get(fl, 0) and len(cap_tail) > len(captions.get(fl, ""))):
+                            captions[fl] = cap_tail[:500]
+                            cap_scores[fl] = sc
+            # 2. Extract prose citations (exclude the caption paragraph itself)
+            cited_here: set[str] = set()
+            for m in FIGURE_ID_RE.finditer(text):
+                # Guard against ratios like "图 1:1"
+                after = text[m.end() : m.end() + 4]
+                if re.match(r"^\s*[:：]\s*\d", after):
+                    continue
+                fl, _ = _figure_label_from_match(m)
+                base_fl = re.sub(r"[a-z]$", "", fl)
+                if fl in fig_labels:
+                    cited_here.add(fl)
+                elif base_fl in fig_labels:
+                    cited_here.add(base_fl)
+            for fl in cited_here:
+                if fl == cap_label:
+                    continue
+                bkey = (fl, sec_id)
+                if bkey not in sec_buckets:
+                    clean_ex = re.sub(r"\s+", " ", text).strip()
+                    sec_buckets[bkey] = {
+                        "sec_id": sec_id,
+                        "sec_title": sec_title or "正文",
+                        "para_idx": p_idx,
+                        "count": 1,
+                        "excerpt": clean_ex[:120] + ("…" if len(clean_ex) > 120 else ""),
+                    }
+                    refs[fl].append(sec_buckets[bkey])
+                else:
+                    sec_buckets[bkey]["count"] += 1
+
+    return captions, refs
 
 
 # =============================================================================
@@ -3770,7 +4135,7 @@ def compute_document_sections(old_text: str | None, new_text: str) -> list[DiffS
     return sections
 
 
-MAX_COMPARE_VERSIONS = 8
+MAX_COMPARE_VERSIONS = 25
 
 
 def build_manuscript_diffs(
@@ -4736,6 +5101,7 @@ def build_workbench_payload(
 
     figures_payload = []
     fig_timelines = history.get("figure_timelines", {})
+    fig_cap_map, fig_ref_map = _extract_figure_manuscript_links(model["figures"], manuscripts_payload)
     for f in model["figures"]:
         asset = None if f.embedded else f.abs_path
         f_thumb = register_asset(asset, "thumb", f.thumb_src) if f.previewable else ""
@@ -4766,8 +5132,8 @@ def build_workbench_payload(
             {
                 "label": f.label,
                 "name": Path(f.rel_path).name,
-                "rel_path": f.rel_path,
-                "dir": format_parent_dir(f.rel_path),
+                "rel_path": "" if share_mode else f.rel_path,
+                "dir": "" if share_mode else format_parent_dir(f.rel_path),
                 "size": format_size(f.size),
                 "mtime": format_mtime(f.mtime),
                 "format_tag": f.format_tag,
@@ -4775,6 +5141,15 @@ def build_workbench_payload(
                 "previewable": bool(f.previewable and (f_full or f_thumb)),
                 "thumb_src": f_thumb,
                 "full_src": f_full,
+                "caption": fig_cap_map.get(f.label, ""),
+                "manuscript_refs": fig_ref_map.get(f.label, []),
+                "related_files": [] if share_mode else f.related_files,
+                "spec": {
+                    "width": f.width,
+                    "height": f.height,
+                    "dpi": f.dpi,
+                    "low_res": f.low_res,
+                },
                 "history": [] if share_mode else fig_timelines.get(f.label, []),
                 "versions": vers_out,
             }

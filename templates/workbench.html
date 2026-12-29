@@ -1810,6 +1810,77 @@
       max-height: 100%;
       object-fit: contain;
       cursor: zoom-in;
+      display: block;
+    }
+
+    .fig-peek-wrap {
+      position: relative;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      max-width: 100%;
+      max-height: 100%;
+    }
+
+    .fig-peek-old {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      object-fit: contain;
+      background: #FFFFFF;
+      opacity: 0;
+      pointer-events: none;
+    }
+
+    .fig-peek-wrap.is-peeking .fig-peek-old {
+      opacity: 1;
+    }
+
+    .fig-peek-badge {
+      position: absolute;
+      top: 10px;
+      left: 10px;
+      padding: 3px 9px;
+      border-radius: 5px;
+      background: rgba(180, 83, 9, 0.92);
+      color: #FFFFFF;
+      font-size: 12px;
+      font-weight: 600;
+      pointer-events: none;
+      opacity: 0;
+      z-index: 2;
+      box-shadow: 0 2px 6px rgba(0, 0, 0, 0.16);
+    }
+
+    .fig-peek-wrap.is-peeking .fig-peek-badge {
+      opacity: 1;
+    }
+
+    .btn-peek {
+      appearance: none;
+      border: 1px solid var(--line-strong);
+      background: var(--bg-paper);
+      color: var(--ink-2);
+      border-radius: 5px;
+      padding: 3px 9px;
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+      user-select: none;
+      white-space: nowrap;
+    }
+
+    .btn-peek:hover {
+      border-color: var(--amber-line);
+      color: var(--amber);
+      background: var(--amber-bg);
+    }
+
+    .btn-peek.is-peeking {
+      border-color: var(--amber-line);
+      background: var(--amber-bg);
+      color: var(--amber);
     }
 
     .fig-stage-controls {
@@ -1910,12 +1981,363 @@
       flex-shrink: 0;
       background: var(--bg-rail);
       border-left: 1px solid var(--line);
-      overflow-y: auto;
-      padding: 16px 18px 32px;
+      display: flex;
+      flex-direction: column;
+      min-height: 0;
+      overflow: hidden;
     }
 
     .fig-detail-rail.is-collapsed {
       display: none;
+    }
+
+    .fig-rail-tabs {
+      flex: none;
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 4px;
+      padding: 6px 10px 0;
+      border-bottom: 1px solid var(--line);
+      background: var(--bg-rail);
+    }
+
+    .fig-rail-tab {
+      appearance: none;
+      border: 0;
+      border-bottom: 2px solid transparent;
+      background: transparent;
+      color: var(--ink-3);
+      font-family: inherit;
+      font-size: 13px;
+      font-weight: 600;
+      padding: 7px 6px 8px;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+    }
+
+    .fig-rail-tab:hover { color: var(--ink); }
+
+    .fig-rail-tab.is-active {
+      color: var(--accent);
+      border-bottom-color: var(--accent);
+      background: var(--bg-paper);
+      border-radius: 6px 6px 0 0;
+    }
+
+    .fig-tab-pill {
+      font-size: 11px;
+      font-weight: 700;
+      background: var(--bg-subtle);
+      color: var(--ink-2);
+      padding: 0 6px;
+      border-radius: 99px;
+      line-height: 1.5;
+    }
+
+    .fig-rail-tab.is-active .fig-tab-pill {
+      background: var(--accent-soft);
+      color: var(--accent);
+    }
+
+    .fig-rail-scroll {
+      flex: 1;
+      min-height: 0;
+      overflow-y: auto;
+      padding: 14px 16px 32px;
+      background: var(--bg-paper);
+    }
+
+    /* Single-row version stack strip above figure canvas */
+    .fig-ver-strip {
+      flex: none;
+      min-height: 36px;
+      padding: 5px 18px;
+      background: #FBFBF9;
+      border-bottom: 1px solid var(--line);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      overflow: hidden;
+    }
+
+    .fig-ver-strip[hidden] { display: none; }
+
+    .fig-ver-chain {
+      display: flex;
+      align-items: center;
+      gap: 4px;
+      min-width: 0;
+      flex-shrink: 0;
+      white-space: nowrap;
+    }
+
+    .fig-ver-lbl {
+      font-size: 11.5px;
+      font-weight: 600;
+      color: var(--ink-3);
+      margin-right: 3px;
+    }
+
+    .fig-ver-older {
+      height: 24px;
+      max-width: 132px;
+      padding: 0 6px;
+      border: 1px solid var(--line-strong);
+      border-radius: 99px;
+      background: var(--bg-paper);
+      color: var(--ink-2);
+      font-size: 11.5px;
+      font-family: var(--font-mono);
+      cursor: pointer;
+    }
+
+    .fig-ver-older.is-comparing {
+      background: var(--amber-bg);
+      border-color: var(--amber-line);
+      color: var(--amber);
+      font-weight: 700;
+    }
+
+    .fig-ver-pill {
+      appearance: none;
+      border: 1px solid var(--line-strong);
+      background: var(--bg-paper);
+      color: var(--ink-2);
+      border-radius: 99px;
+      padding: 2px 9px;
+      font-size: 11.5px;
+      font-family: var(--font-mono);
+      cursor: pointer;
+      white-space: nowrap;
+      max-width: 132px;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .fig-ver-pill:hover { border-color: var(--accent); color: var(--accent); }
+
+    .fig-ver-pill.is-current {
+      background: var(--accent-soft);
+      border-color: #9BB6D1;
+      color: var(--accent);
+      font-weight: 700;
+    }
+
+    .fig-ver-pill.is-comparing {
+      background: var(--amber-bg);
+      border-color: var(--amber-line);
+      color: var(--amber);
+      font-weight: 700;
+    }
+
+    .fig-ver-arrow {
+      color: #B4B0A8;
+      font-size: 11px;
+      user-select: none;
+    }
+
+    .fig-ver-note {
+      flex: 1 1 140px;
+      min-width: 0;
+      font-size: 12px;
+      color: var(--ink-2);
+      background: var(--bg-subtle);
+      padding: 2px 9px;
+      border-radius: 5px;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .fig-ver-note strong { color: var(--accent); font-weight: 600; }
+
+    /* Figure Archive Tab (Plan A) */
+    .fig-rel-list {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+
+    .fig-rel-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 7px 9px;
+      border: 1px solid var(--line);
+      border-radius: 6px;
+      background: var(--bg-rail);
+    }
+
+    .fig-rel-main {
+      min-width: 0;
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+    }
+
+    .fig-rel-top {
+      display: flex;
+      align-items: center;
+      gap: 5px;
+      min-width: 0;
+    }
+
+    .fig-rel-ext {
+      font-family: var(--font-mono);
+      font-size: 10.5px;
+      font-weight: 700;
+      padding: 0 5px;
+      border-radius: 4px;
+      background: var(--accent-soft);
+      color: var(--accent);
+      flex-shrink: 0;
+    }
+
+    .fig-rel-ext--data { background: #E7F6EC; color: #065F46; }
+    .fig-rel-ext--script { background: #EFEAFB; color: #5B21B6; }
+
+    .fig-rel-name {
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--ink);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .fig-rel-path {
+      font-size: 11px;
+      color: var(--ink-3);
+      font-family: var(--font-mono);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .fig-rel-stale {
+      font-size: 10.5px;
+      font-weight: 600;
+      padding: 0 5px;
+      border-radius: 4px;
+      background: var(--amber-bg);
+      color: var(--amber);
+      border: 1px solid #F3D18A;
+      flex-shrink: 0;
+    }
+
+    .fig-rel-actions {
+      display: flex;
+      align-items: center;
+      gap: 4px;
+      flex-shrink: 0;
+    }
+
+    .fig-cap-box {
+      border: 1px solid var(--line);
+      border-radius: 6px;
+      background: var(--bg-rail);
+      padding: 8px 10px;
+      font-size: 12px;
+      color: var(--ink-2);
+      line-height: 1.55;
+    }
+
+    .fig-cap-clamped {
+      display: -webkit-box;
+      -webkit-line-clamp: 3;
+      -webkit-box-orient: vertical;
+      overflow: hidden;
+    }
+
+    .fig-cite-chips {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      margin-top: 8px;
+    }
+
+    .fig-cite-chip {
+      appearance: none;
+      border: 1px solid #BDD0E3;
+      background: var(--accent-soft);
+      color: var(--accent);
+      border-radius: 5px;
+      padding: 3px 8px;
+      font-size: 11.5px;
+      font-weight: 600;
+      cursor: pointer;
+      max-width: 100%;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .fig-cite-chip:hover { background: #DCE7F2; }
+
+    .fig-evo-list {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+
+    .fig-evo-row {
+      width: 100%;
+      text-align: left;
+      border: 1px solid var(--line);
+      background: var(--bg-rail);
+      border-radius: 6px;
+      padding: 7px 9px;
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+      font-family: inherit;
+      color: inherit;
+    }
+
+    .fig-evo-row.is-jumpable { cursor: pointer; }
+    .fig-evo-row.is-jumpable:hover {
+      border-color: #9BB6D1;
+      background: #F4F8FC;
+    }
+
+    .fig-evo-top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+      font-size: 11.5px;
+    }
+
+    .fig-evo-ver {
+      font-family: var(--font-mono);
+      font-weight: 700;
+      color: var(--accent);
+    }
+
+    .fig-evo-txt {
+      font-size: 12px;
+      color: var(--ink-2);
+      line-height: 1.45;
+    }
+
+    .fig-spec-foot {
+      margin-top: 12px;
+      padding-top: 10px;
+      border-top: 1px solid var(--line);
+      font-size: 11.5px;
+      font-family: var(--font-mono);
+      color: var(--ink-3);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      flex-wrap: wrap;
     }
 
     /* =====================================================================
@@ -2379,10 +2801,17 @@
       user-select: none;
     }
 
+    .fig-curtain-stage {
+      position: relative;
+      width: 100%;
+      cursor: ew-resize;
+      touch-action: none;
+    }
+
     .fig-curtain-base {
       display: block;
       width: 100%;
-      max-height: calc(100vh - 210px);
+      max-height: calc(100vh - 245px);
       object-fit: contain;
     }
 
@@ -2408,6 +2837,24 @@
       background: var(--accent);
       pointer-events: none;
       box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.85);
+    }
+
+    .fig-curtain-divider::after {
+      content: "⇄";
+      position: absolute;
+      top: 50%;
+      left: 50%;
+      transform: translate(-50%, -50%);
+      width: 24px;
+      height: 24px;
+      border-radius: 50%;
+      background: var(--accent);
+      color: #FFFFFF;
+      font-size: 11px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      box-shadow: 0 2px 6px rgba(0, 0, 0, 0.22);
     }
 
     .fig-curtain-bar {
@@ -2614,6 +3061,7 @@
       <aside class="fig-list-rail" id="fig-list-rail"></aside>
       <div class="fig-stage">
         <div class="fig-stage-bar" id="fig-stage-bar"></div>
+        <div class="fig-ver-strip" id="fig-ver-strip" hidden></div>
         <div class="fig-stage-canvas" id="fig-stage-canvas"></div>
       </div>
       <aside class="fig-detail-rail" id="fig-detail-rail"></aside>
@@ -3354,9 +3802,11 @@
         activeSectionId: "",
         selectedParaKey: "", // "sec-id:para-idx" for inspecting micro before/after in right rail
         activeFigIdx: 0,
-        figCompareMode: "single", // "single" | "side" | "slider"
+        figCompareMode: "single", // "single" | "slider"
         figCompareVerIdx: 0,
         figSliderPct: 50,
+        figRailTab: "comments", // "comments" | "archive"
+        figCaptionExpanded: false,
         readerQuery: "",
         readerHitIdx: -1,
         exportPendingOnly: true,
@@ -3908,6 +4358,7 @@
         files: ["文件与归档", "项目目录盘点与安全归档建议"],
         research: ["研究与论证", "论断证据、样刊对照与投稿盘点"],
         venue: ["期刊格式", "投稿指南条款与成品核对"],
+        atlas: ["参考文献学习", "参考图鉴与样刊原句知识库"],
         learning: ["写作经验", "项目要求、文风参考与修改历史"],
         academic: ["学术工具", "任务预览与本机插件协作"]
       };
@@ -5281,12 +5732,14 @@
       function renderFiguresView() {
         var listEl = document.getElementById("fig-list-rail");
         var barEl = document.getElementById("fig-stage-bar");
+        var verStripEl = document.getElementById("fig-ver-strip");
         var canvasEl = document.getElementById("fig-stage-canvas");
         var detailEl = document.getElementById("fig-detail-rail");
 
         if (!DATA.figures.length) {
           listEl.innerHTML = '<div class="empty-msg">未识别图件</div>';
           barEl.innerHTML = "";
+          if (verStripEl) { verStripEl.innerHTML = ""; verStripEl.hidden = true; }
           canvasEl.innerHTML = "";
           detailEl.innerHTML = "";
           return;
@@ -5306,12 +5759,14 @@
             ? '<img class="fig-mini-thumb" src="' + esc(thumbSrc) + '" alt="' + esc(f.label) + '" loading="lazy">'
             : '<div class="fig-mini-thumb"></div>';
           var badge = figCmtCount[f.label] ? '<span class="mark-cmt">' + figCmtCount[f.label] + "</span>" : "";
+          var verCnt = (f.versions || []).length;
+          var subTxt = verCnt ? ((verCnt + 1) + " 版 · " + f.size) : f.size;
           return (
             '<button type="button" class="fig-nav-btn' + active + '" data-fig-idx="' + idx + '">' +
               thumb +
               '<div class="fig-nav-meta">' +
                 '<div class="fig-nav-label"><span>' + esc(f.label) + "</span>" + badge + "</div>" +
-                '<div class="fig-nav-size">' + esc(f.size) + "</div>" +
+                '<div class="fig-nav-size">' + esc(subTxt) + "</div>" +
               "</div>" +
             "</button>"
           );
@@ -5321,28 +5776,91 @@
         var vers = cur.versions || [];
         if (state.figCompareVerIdx >= vers.length) state.figCompareVerIdx = 0;
         var canCompare = vers.length > 0;
-        var curFigMode = canCompare ? (state.figCompareMode || "single") : "single";
-        var inCompare = curFigMode === "side" || curFigMode === "slider";
+        var curFigMode = (canCompare && state.figCompareMode === "slider") ? "slider" : "single";
+        var inCompare = curFigMode === "slider";
+        var refOldVer = canCompare ? (vers[state.figCompareVerIdx] || vers[0]) : null;
+        var refOldSrc = refOldVer ? (refOldVer.full_src || refOldVer.thumb_src) : "";
 
-        var barRight = '<span class="insp-sub">' + esc(cur.dir + " · " + cur.size + " · " + cur.mtime) + "</span>";
+        // Helper: extract version tag like "v37" for linking history entries to version snapshots
+        var extractVerTag = function (txt) {
+          var m = String(txt || "").match(/(?:^|[^a-z0-9])(v\d{1,3})(?:[^a-z0-9]|$)/i);
+          return m ? m[1].toLowerCase() : "";
+        };
+
+        var barRight = '<span class="insp-sub">' + esc((cur.dir ? cur.dir + " · " : "") + cur.size + " · " + cur.mtime) + "</span>";
         if (canCompare) {
-          var selOpts = vers.map(function (v, vi) {
-            var s = vi === state.figCompareVerIdx ? " selected" : "";
-            return '<option value="' + vi + '"' + s + ">" + esc(v.label) + "</option>";
-          }).join("");
+          var shortOldLbl = refOldVer ? (extractVerTag(refOldVer.label) || refOldVer.label) : "旧版";
           barRight =
             '<div class="fig-stage-controls">' +
-              (inCompare ? '<select class="fig-ver-select" id="fig-ver-select" aria-label="选择历史版本">' + selOpts + "</select>" : "") +
+              (!inCompare && refOldSrc
+                ? '<button type="button" class="btn-peek" id="fig-peek-btn" title="按住鼠标或按住空格键，原位满幅闪切查看旧版">按住看 ' + esc(shortOldLbl) + " (Space)</button>"
+                : "") +
               '<div class="seg">' +
                 '<button type="button" class="' + (curFigMode === "single" ? "is-active" : "") + '" data-fig-mode="single">当前版</button>' +
-                '<button type="button" class="' + (curFigMode === "side" ? "is-active" : "") + '" data-fig-mode="side">并排对比 (' + vers.length + ")</button>" +
-                '<button type="button" class="' + (curFigMode === "slider" ? "is-active" : "") + '" data-fig-mode="slider">卷帘滑块</button>' +
+                '<button type="button" class="' + (curFigMode === "slider" ? "is-active" : "") + '" data-fig-mode="slider">卷帘对比</button>' +
               "</div>" +
             "</div>";
         }
         barEl.innerHTML =
           '<span class="fig-stage-name">' + esc(cur.label + " · " + cur.name) + "</span>" +
           barRight;
+
+        var curHist = (cur.history || []).filter(function (h) { return !h.superseded; });
+
+        // Single-row Version Stack strip (always 1 line; older versions > 3 collapse into dropdown)
+        if (verStripEl) {
+          if (!canCompare) {
+            verStripEl.innerHTML = "";
+            verStripEl.hidden = true;
+          } else {
+            verStripEl.hidden = false;
+            var recentMax = 3;
+            var olderVers = vers.slice(recentMax); // oldest beyond latest 3
+            var recentVers = vers.slice(0, recentMax).map(function (v, i) { return { v: v, idx: i }; }).reverse();
+            var chainParts = ['<div class="fig-ver-chain"><span class="fig-ver-lbl">版本栈</span>'];
+            if (olderVers.length) {
+              var inOlder = inCompare && state.figCompareVerIdx >= recentMax;
+              chainParts.push('<select class="fig-ver-older' + (inOlder ? " is-comparing" : "") + '" id="fig-ver-older" aria-label="选择更早版本">');
+              chainParts.push('<option value="">更早 ' + olderVers.length + " 版 ▾</option>");
+              olderVers.forEach(function (ov, oi) {
+                var realIdx = recentMax + oi;
+                var sel = inOlder && state.figCompareVerIdx === realIdx ? " selected" : "";
+                chainParts.push('<option value="' + realIdx + '"' + sel + ">" + esc(ov.label) + "</option>");
+              });
+              chainParts.push("</select><span class=\"fig-ver-arrow\">→</span>");
+            }
+            recentVers.forEach(function (entry) {
+              var isCmp = inCompare && state.figCompareVerIdx === entry.idx;
+              chainParts.push(
+                '<button type="button" class="fig-ver-pill' + (isCmp ? " is-comparing" : "") + '" data-pick-fig-ver="' + entry.idx + '" title="' + esc("点击与当前版对比：" + entry.v.rel_path) + '">' +
+                  esc(entry.v.label) +
+                '</button><span class="fig-ver-arrow">→</span>'
+              );
+            });
+            var curTag = extractVerTag(cur.name) || "当前版";
+            chainParts.push(
+              '<button type="button" class="fig-ver-pill' + (!inCompare ? " is-current" : "") + '" data-pick-fig-ver="-1">' +
+                esc(curTag === "当前版" ? "当前版" : (curTag + " 当前")) +
+              "</button></div>"
+            );
+
+            // Right single-line summary note
+            var oldActive = vers[state.figCompareVerIdx] || vers[0];
+            var matchedNote = "";
+            if (curHist.length) {
+              var targetTag = inCompare ? extractVerTag(oldActive.label + " " + oldActive.rel_path) : extractVerTag(cur.name);
+              var hitH = curHist.find(function (h) { return targetTag && extractVerTag(h.version) === targetTag; });
+              matchedNote = (hitH || curHist[0]).detail || "";
+            }
+            var noteHtml = inCompare
+              ? '<div class="fig-ver-note" title="' + esc(oldActive.label + " → 当前版" + (matchedNote ? "：" + matchedNote : "")) + '"><strong>' +
+                  esc(oldActive.label) + " → 当前</strong>" + (matchedNote ? ("：" + esc(matchedNote)) : (" · " + esc(oldActive.size))) + "</div>"
+              : (matchedNote
+                  ? '<div class="fig-ver-note" title="' + esc(matchedNote) + '"><strong>最近改动：</strong>' + esc(matchedNote) + "</div>"
+                  : '<div class="fig-ver-note">共 ' + (vers.length + 1) + " 版 · 点击任一历史版即可卷帘对比</div>");
+            verStripEl.innerHTML = chainParts.join("") + noteHtml;
+          }
+        }
 
         if (curFigMode === "slider") {
           var oldVerS = vers[state.figCompareVerIdx] || vers[0];
@@ -5353,11 +5871,13 @@
           if (oldSrcS && newSrcS) {
             canvasEl.innerHTML =
               '<div class="fig-curtain-wrap">' +
-                '<img class="fig-curtain-base" src="' + esc(newSrcS) + '" alt="当前版">' +
-                '<div class="fig-curtain-overlay" id="fig-curtain-overlay" style="clip-path:inset(0 ' + (100 - pct) + '% 0 0);">' +
-                  '<img src="' + esc(oldSrcS) + '" alt="旧版">' +
+                '<div class="fig-curtain-stage" id="fig-curtain-stage" title="可直接在图上按住左右拖动对比">' +
+                  '<img class="fig-curtain-base" src="' + esc(newSrcS) + '" alt="当前版">' +
+                  '<div class="fig-curtain-overlay" id="fig-curtain-overlay" style="clip-path:inset(0 ' + (100 - pct) + '% 0 0);">' +
+                    '<img src="' + esc(oldSrcS) + '" alt="旧版">' +
+                  "</div>" +
+                  '<div class="fig-curtain-divider" id="fig-curtain-divider" style="left:' + pct + '%;"></div>' +
                 "</div>" +
-                '<div class="fig-curtain-divider" id="fig-curtain-divider" style="left:' + pct + '%;"></div>' +
                 '<div class="fig-curtain-bar">' +
                   '<span>左：旧版（' + esc(oldVerS.label) + '）</span>' +
                   '<input type="range" min="0" max="100" value="' + pct + '" class="fig-curtain-range" id="fig-curtain-range" aria-label="卷帘对比位置">' +
@@ -5367,30 +5887,18 @@
           } else {
             canvasEl.innerHTML = '<div class="empty-msg">当前图件或历史快照缺少可预览位图，无法启用卷帘对比</div>';
           }
-        } else if (curFigMode === "side") {
-          var oldVer = vers[state.figCompareVerIdx] || vers[0];
-          canvasEl.innerHTML =
-            '<div class="fig-compare-grid">' +
-              '<div class="fig-compare-card">' +
-                '<div class="fig-compare-head"><span class="fig-compare-badge">旧版</span><span>' + esc(oldVer.label + " · " + oldVer.size) + "</span></div>" +
-                '<div class="fig-compare-body">' +
-                  (oldVer.full_src || oldVer.thumb_src
-                    ? '<img data-zoom-src="' + esc(oldVer.full_src || oldVer.thumb_src) + '" data-zoom-title="' + esc(cur.label + " · 旧版 (" + oldVer.label + ")") + '" src="' + esc(oldVer.full_src || oldVer.thumb_src) + '" alt="旧版">'
-                    : '<div class="empty-msg">无法预览旧版</div>') +
-                "</div>" +
-              "</div>" +
-              '<div class="fig-compare-card">' +
-                '<div class="fig-compare-head"><span class="fig-compare-badge fig-compare-badge--curr">当前版</span><span>' + esc(cur.mtime + " · " + cur.size) + "</span></div>" +
-                '<div class="fig-compare-body">' +
-                  (cur.previewable && (cur.full_src || cur.thumb_src)
-                    ? '<img data-zoom-src="' + esc(cur.full_src || cur.thumb_src) + '" data-zoom-title="' + esc(cur.label + " · 当前版 (" + cur.name + ")") + '" src="' + esc(cur.full_src || cur.thumb_src) + '" alt="当前版">'
-                    : '<div class="empty-msg">' + esc(cur.name) + "</div>") +
-                "</div>" +
-              "</div>" +
-            "</div>";
         } else if (cur.previewable && (cur.full_src || cur.thumb_src)) {
-          canvasEl.innerHTML =
-            '<img class="fig-stage-img" id="stage-zoom-trigger" src="' + esc(cur.full_src || cur.thumb_src) + '" alt="' + esc(cur.label) + '">';
+          if (refOldSrc) {
+            canvasEl.innerHTML =
+              '<div class="fig-peek-wrap" id="fig-peek-wrap">' +
+                '<img class="fig-stage-img" id="stage-zoom-trigger" src="' + esc(cur.full_src || cur.thumb_src) + '" alt="' + esc(cur.label) + '">' +
+                '<img class="fig-peek-old" src="' + esc(refOldSrc) + '" alt="旧版">' +
+                '<span class="fig-peek-badge">旧版 · ' + esc(refOldVer.label) + "</span>" +
+              "</div>";
+          } else {
+            canvasEl.innerHTML =
+              '<img class="fig-stage-img" id="stage-zoom-trigger" src="' + esc(cur.full_src || cur.thumb_src) + '" alt="' + esc(cur.label) + '">';
+          }
         } else {
           var fmtInfo = cur.format_tag ? (" [" + cur.format_tag + "]") : "";
           var hint = cur.embedded
@@ -5399,93 +5907,234 @@
           canvasEl.innerHTML = '<div class="empty-msg">' + esc(cur.name + fmtInfo + " (" + cur.size + ")" + hint) + "</div>";
         }
 
-        // Right rail: figure evolution history + figure comment composer
-        var figByLabel = {};
-        DATA.figures.forEach(function (f) { figByLabel[f.label] = f; });
+        // Right rail (Plan A): Two focused tabs — "图件批注" (default) | "图件档案"
+        var figCmts = state.comments.filter(function (c) { return c.target_type === "figure" && c.figure === cur.label; });
+        var relFiles = cur.related_files || [];
+        var msRefs = cur.manuscript_refs || [];
+        var staleCount = relFiles.filter(function (rf) { return rf.stale; }).length;
+        var archiveBadge = staleCount
+          ? (staleCount + "旧")
+          : (relFiles.length ? (relFiles.length + "件") : (msRefs.length ? (msRefs.length + "引") : ""));
 
+        var activeTab = state.figRailTab === "archive" ? "archive" : "comments";
         var parts = [];
         parts.push(
-          '<div class="insp-block">' +
-            '<div class="insp-head"><h3 class="insp-title">演进履历</h3><span class="insp-sub">' + esc(cur.label) + "</span></div>"
+          '<div class="fig-rail-tabs">' +
+            '<button type="button" class="fig-rail-tab' + (activeTab === "comments" ? " is-active" : "") + '" data-fig-tab="comments">' +
+              '图件批注 <span class="fig-tab-pill">' + figCmts.length + "</span>" +
+            "</button>" +
+            '<button type="button" class="fig-rail-tab' + (activeTab === "archive" ? " is-active" : "") + '" data-fig-tab="archive">' +
+              "图件档案" + (archiveBadge ? ' <span class="fig-tab-pill">' + esc(archiveBadge) + "</span>" : "") +
+            "</button>" +
+          "</div>" +
+          '<div class="fig-rail-scroll">'
         );
-        if (cur.history && cur.history.length) {
-          var activeFigH = cur.history.filter(function (h) { return !h.superseded; });
-          var supFigH = cur.history.filter(function (h) { return !!h.superseded; });
-          activeFigH.forEach(function (h) {
-            parts.push(
-              '<div class="reason-item">' +
-                '<div class="reason-meta">' +
-                  '<span class="' + tagClass(h.tag || "图件重绘") + '">' + esc(h.tag || "图件演进") + "</span>" +
-                  '<span class="r-ver">' + esc((h.version ? h.version + " · " : "") + (h.date || "")) + "</span>" +
-                "</div>" +
-                "<div>" + esc(h.detail) + "</div>" +
+
+        if (activeTab === "comments") {
+          var curFigDraft = state.figDraftByLabel[cur.label] || "";
+          parts.push(
+            '<div class="insp-block">' +
+              '<div class="insp-head"><h3 class="insp-title">' + esc(cur.label) + ' 批注</h3><span class="insp-sub">' + figCmts.length + " 条</span></div>" +
+              '<div class="composer">' +
+                (cur.previewable ? '<div class="scope-tools"><button class="btn-ghost btn-xs" id="draw-region">框选区域</button>' +
+                  (figureRegions.has(cur.label) ? '<button class="btn-ghost btn-xs" id="clear-region">已框选 · 清除</button>' : "") + '</div>' : "") +
+                '<textarea id="fig-cmt-input" placeholder="记录对该图的修改意见...">' + esc(curFigDraft) + "</textarea>" +
+                '<div class="composer-foot"><span class="cmt-hint">Ctrl+Enter 保存</span><button type="button" class="btn-primary" id="save-fig-cmt">保存批注</button></div>' +
               "</div>"
-            );
-          });
-          if (supFigH.length) {
-            parts.push('<details class="noise-box"><summary>已取代记录 (' + supFigH.length + ')</summary>');
-            supFigH.forEach(function (h) {
+          );
+          if (!figCmts.length) {
+            parts.push('<div class="empty-msg" style="margin-top:8px;">暂无批注；可直接框选图上区域并记录修改意见。</div>');
+          }
+          figCmts.forEach(function (c) {
+            var figRes = DATA.comment_results && DATA.comment_results[c.comment_id];
+            var figResHtml = figRes ? '<span class="cmt-res" title="' + esc(figRes.why || "") + '">' + esc(figRes.resolution) + "</span>" : "";
+            if (state.editingCommentId === c.comment_id) {
+              var figIsApp = !!(figRes && figRes.resolution === "applied");
               parts.push(
-                '<div class="reason-item">' +
-                  '<div class="reason-meta"><span class="r-tag">' + esc(h.tag || "图件演进") + '</span><span class="r-stale">已取代</span></div>' +
-                  "<div>" + esc(h.detail) + "</div>" +
+                '<div class="cmt-card is-editing">' +
+                  '<div class="cmt-head"><span class="cmt-loc">' + esc(c.figure) + '</span><button type="button" class="cmt-del" data-del-cmt="' + esc(c.comment_id) + '">删除</button></div>' +
+                  (figIsApp ? '<div class="r-quote" style="margin-bottom:6px;">原批注已标记 applied，保存后将创建关联追评（新 ID）。</div>' : "") +
+                  '<div class="cmt-edit-box">' +
+                    '<textarea class="cmt-edit-ta" data-edit-ta="' + esc(c.comment_id) + '">' + esc(drafts.get("edit:"+c.comment_id)?.body ?? c.body) + "</textarea>" +
+                    '<div class="cmt-edit-foot">' +
+                      '<button type="button" class="btn-ghost" data-cancel-edit="1">取消</button>' +
+                      '<button type="button" class="btn-primary" data-save-edit="' + esc(c.comment_id) + '">' + (figIsApp ? "保存为追评" : "保存修改") + "</button>" +
+                    "</div>" +
+                  "</div>" +
                 "</div>"
               );
-            });
-            parts.push("</details>");
-          }
-        } else {
-          parts.push('<div class="empty-msg">暂无历史演进记录</div>');
-        }
-        parts.push("</div>");
-
-        var figCmts = state.comments.filter(function (c) { return c.target_type === "figure" && c.figure === cur.label; });
-        var curFigDraft = state.figDraftByLabel[cur.label] || "";
-        parts.push(
-          '<div class="insp-block">' +
-            '<div class="insp-head"><h3 class="insp-title">图件批注</h3><span class="insp-sub">' + figCmts.length + " 条</span></div>" +
-            '<div class="composer">' +
-              (cur.previewable ? '<div class="scope-tools"><button class="btn-ghost btn-xs" id="draw-region">框选区域</button>' +
-                (figureRegions.has(cur.label) ? '<button class="btn-ghost btn-xs" id="clear-region">已框选 · 清除</button>' : "") + '</div>' : "") +
-              '<textarea id="fig-cmt-input" placeholder="记录对该图的修改意见...">' + esc(curFigDraft) + "</textarea>" +
-              '<div class="composer-foot"><span class="cmt-hint">Ctrl+Enter 保存</span><button type="button" class="btn-primary" id="save-fig-cmt">保存批注</button></div>' +
-            "</div>"
-        );
-        figCmts.forEach(function (c) {
-          var figRes = DATA.comment_results && DATA.comment_results[c.comment_id];
-          var figResHtml = figRes ? '<span class="cmt-res" title="' + esc(figRes.why || "") + '">' + esc(figRes.resolution) + "</span>" : "";
-          if (state.editingCommentId === c.comment_id) {
-            var figIsApp = !!(figRes && figRes.resolution === "applied");
-            parts.push(
-              '<div class="cmt-card is-editing">' +
-                '<div class="cmt-head"><span class="cmt-loc">' + esc(c.figure) + '</span><button type="button" class="cmt-del" data-del-cmt="' + esc(c.comment_id) + '">删除</button></div>' +
-                (figIsApp ? '<div class="r-quote" style="margin-bottom:6px;">原批注已标记 applied，保存后将创建关联追评（新 ID）。</div>' : "") +
-                '<div class="cmt-edit-box">' +
-                  '<textarea class="cmt-edit-ta" data-edit-ta="' + esc(c.comment_id) + '">' + esc(drafts.get("edit:"+c.comment_id)?.body ?? c.body) + "</textarea>" +
-                  '<div class="cmt-edit-foot">' +
-                    '<button type="button" class="btn-ghost" data-cancel-edit="1">取消</button>' +
-                    '<button type="button" class="btn-primary" data-save-edit="' + esc(c.comment_id) + '">' + (figIsApp ? "保存为追评" : "保存修改") + "</button>" +
+            } else {
+              var figEditLbl = (figRes && figRes.resolution === "applied") ? "追评" : "编辑";
+              parts.push(
+                '<div class="cmt-card">' +
+                  '<div class="cmt-head"><span class="cmt-loc">' + esc(scopeLabel(c)) + regionButton(c) + '</span>' +
+                    '<span class="cmt-actions">' +
+                      '<button type="button" class="cmt-edit-btn" data-edit-cmt="' + esc(c.comment_id) + '">' + figEditLbl + "</button>" +
+                      '<button type="button" class="cmt-del" data-del-cmt="' + esc(c.comment_id) + '">删除</button>' +
+                    "</span>" +
                   "</div>" +
-                "</div>" +
-              "</div>"
-            );
-          } else {
-            var figEditLbl = (figRes && figRes.resolution === "applied") ? "追评" : "编辑";
+                  '<div class="cmt-body is-editable" data-edit-cmt="' + esc(c.comment_id) + '" title="点击修改批注">' + esc(c.body) + "</div>" +
+                  ((figResHtml || c.parent_comment_id) ? '<div class="cmt-tags">' + (c.parent_comment_id ? '<span class="r-stale">追评</span>' : "") + figResHtml + "</div>" : "") +
+                  (figRes && figRes.why ? '<div class="r-quote" style="margin-top:4px;">回执：' + esc(figRes.why) + "</div>" : "") +
+                "</div>"
+              );
+            }
+          });
+          parts.push("</div>");
+        } else {
+          // TAB 2: 图件档案 (only verifiable, actionable info)
+          if (!DATA.share_mode) {
             parts.push(
-              '<div class="cmt-card">' +
-                '<div class="cmt-head"><span class="cmt-loc">' + esc(scopeLabel(c)) + regionButton(c) + '</span>' +
-                  '<span class="cmt-actions">' +
-                    '<button type="button" class="cmt-edit-btn" data-edit-cmt="' + esc(c.comment_id) + '">' + figEditLbl + "</button>" +
-                    '<button type="button" class="cmt-del" data-del-cmt="' + esc(c.comment_id) + '">删除</button>' +
-                  "</span>" +
-                "</div>" +
-                '<div class="cmt-body is-editable" data-edit-cmt="' + esc(c.comment_id) + '" title="点击修改批注">' + esc(c.body) + "</div>" +
-                ((figResHtml || c.parent_comment_id) ? '<div class="cmt-tags">' + (c.parent_comment_id ? '<span class="r-stale">追评</span>' : "") + figResHtml + "</div>" : "") +
-                (figRes && figRes.why ? '<div class="r-quote" style="margin-top:4px;">回执：' + esc(figRes.why) + "</div>" : "") +
+              '<div class="insp-block">' +
+                '<div class="insp-head"><h3 class="insp-title">关联文件</h3><span class="insp-sub">' +
+                  (relFiles.length ? (relFiles.length + " 个真实文件") : "仅当前图件") +
+                "</span></div>"
+            );
+            var allLinked = [];
+            if (cur.rel_path) {
+              allLinked.push({
+                kind: "current",
+                ext: cur.format_tag || "IMG",
+                name: cur.name,
+                rel_path: cur.rel_path,
+                mtime: cur.mtime,
+                stale: false,
+                isCurrent: true
+              });
+            }
+            relFiles.forEach(function (rf) { allLinked.push(rf); });
+            if (allLinked.length) {
+              parts.push('<div class="fig-rel-list">');
+              allLinked.forEach(function (rf) {
+                var extCls = rf.kind === "script" ? " fig-rel-ext--script" : (rf.kind === "data" ? " fig-rel-ext--data" : "");
+                var roleTag = rf.isCurrent ? "当前图" : (rf.kind === "script" ? "脚本" : (rf.kind === "data" ? "数据" : rf.ext));
+                parts.push(
+                  '<div class="fig-rel-row">' +
+                    '<div class="fig-rel-main">' +
+                      '<div class="fig-rel-top">' +
+                        '<span class="fig-rel-ext' + extCls + '">' + esc(roleTag) + "</span>" +
+                        '<span class="fig-rel-name" title="' + esc(rf.rel_path) + '">' + esc(rf.name) + "</span>" +
+                        (rf.stale ? '<span class="fig-rel-stale" title="修改时间早于当前图件">旧于当前图</span>' : "") +
+                      "</div>" +
+                      '<div class="fig-rel-path" title="' + esc(rf.rel_path) + '">' + esc(rf.rel_path) + "</div>" +
+                    "</div>" +
+                    '<div class="fig-rel-actions">' +
+                      (LIVE ? '<button type="button" class="btn-ghost btn-xs" data-reveal-path="' + esc(rf.rel_path) + '" title="在系统文件夹中定位选中">定位</button>' : "") +
+                      '<button type="button" class="btn-ghost btn-xs" data-copy-rel="' + esc(rf.rel_path) + '" title="复制相对路径">复制</button>' +
+                    "</div>" +
+                  "</div>"
+                );
+              });
+              parts.push("</div>");
+              if (!relFiles.length) {
+                parts.push('<div class="insp-sub" style="margin-top:6px;">未在项目目录中发现同图矢量稿或绘图脚本。</div>');
+              }
+            }
+            parts.push("</div>");
+          }
+
+          // Block 2: 正文图题与引用（点胶囊直接回跳正文对应段落）
+          parts.push(
+            '<div class="insp-block">' +
+              '<div class="insp-head"><h3 class="insp-title">正文图题与引用</h3><span class="insp-sub">' +
+                (msRefs.length ? (msRefs.length + " 处章节") : "未匹配引用") +
+              "</span></div>"
+          );
+          if (cur.caption) {
+            parts.push(
+              '<div class="fig-cap-box">' +
+                '<div class="' + (state.figCaptionExpanded ? "" : "fig-cap-clamped") + '">' + esc(cur.caption) + "</div>" +
+                (cur.caption.length > 70
+                  ? '<button type="button" class="btn-ghost btn-xs" id="fig-toggle-cap" style="margin-top:5px;">' + (state.figCaptionExpanded ? "收起图题" : "展开完整图题") + "</button>"
+                  : "") +
               "</div>"
             );
           }
-        });
+          if (msRefs.length) {
+            parts.push('<div class="fig-cite-chips">');
+            msRefs.forEach(function (mr) {
+              var lbl = mr.sec_title + (mr.count > 1 ? (" (" + mr.count + "处)") : "");
+              parts.push(
+                '<button type="button" class="fig-cite-chip" data-jump-para="' + esc(mr.sec_id + ":" + mr.para_idx) + '" title="' + esc("点击跳转正文：" + mr.excerpt) + '">' +
+                  "↗ " + esc(lbl) +
+                "</button>"
+              );
+            });
+            parts.push("</div>");
+          } else if (!cur.caption) {
+            parts.push('<div class="empty-msg">现行稿件中暂未匹配到该图图题或正文引用。</div>');
+          }
+          parts.push("</div>");
+
+          // Block 3: 本图改动摘要（去噪单图历史 + 点击联动画布对比）
+          if (!DATA.share_mode) {
+            var supFigH = (cur.history || []).filter(function (h) { return !!h.superseded; });
+            parts.push(
+              '<div class="insp-block">' +
+                '<div class="insp-head"><h3 class="insp-title">本图改动摘要</h3><span class="insp-sub">' +
+                  (curHist.length ? (curHist.length + " 条") : "无记录") +
+                "</span></div>"
+            );
+            var renderEvoRow = function (h) {
+              var hv = extractVerTag(h.version);
+              var matchIdx = -1;
+              if (hv && vers.length) {
+                for (var vi = 0; vi < vers.length; vi++) {
+                  if (extractVerTag(vers[vi].label + " " + vers[vi].rel_path) === hv) { matchIdx = vi; break; }
+                }
+              }
+              var jumpAttr = matchIdx >= 0 ? (' data-pick-fig-ver="' + matchIdx + '" title="点击切换该版本卷帘对比"') : "";
+              return (
+                '<button type="button" class="fig-evo-row' + (matchIdx >= 0 ? " is-jumpable" : "") + '"' + jumpAttr + ">" +
+                  '<div class="fig-evo-top">' +
+                    '<span class="fig-evo-ver">' + esc(h.version || h.tag || "改图") + (matchIdx >= 0 ? " · 看对比" : "") + "</span>" +
+                    '<span class="insp-sub">' + esc(h.date || "") + "</span>" +
+                  "</div>" +
+                  '<div class="fig-evo-txt">' + esc(h.detail) + "</div>" +
+                "</button>"
+              );
+            };
+            if (curHist.length) {
+              parts.push('<div class="fig-evo-list">');
+              curHist.slice(0, 4).forEach(function (h) { parts.push(renderEvoRow(h)); });
+              parts.push("</div>");
+              if (curHist.length > 4) {
+                parts.push('<details class="noise-box" style="margin-top:6px;"><summary>更早记录 (' + (curHist.length - 4) + ')</summary><div class="fig-evo-list" style="margin-top:6px;">');
+                curHist.slice(4).forEach(function (h) { parts.push(renderEvoRow(h)); });
+                parts.push("</div></details>");
+              }
+            } else {
+              parts.push('<div class="empty-msg">暂无针对本图的单独改动日志。</div>');
+            }
+            if (supFigH.length) {
+              parts.push('<details class="noise-box" style="margin-top:6px;"><summary>已取代记录 (' + supFigH.length + ')</summary>');
+              supFigH.forEach(function (h) {
+                parts.push(
+                  '<div class="reason-item">' +
+                    '<div class="reason-meta"><span class="r-tag">' + esc(h.tag || "图件演进") + '</span><span class="r-stale">已取代</span></div>' +
+                    "<div>" + esc(h.detail) + "</div>" +
+                  "</div>"
+                );
+              });
+              parts.push("</details>");
+            }
+            parts.push("</div>");
+          }
+
+          // Subtle footer metadata (only flags low_res when needed)
+          var sp = cur.spec || {};
+          var specBits = [cur.format_tag || "IMG"];
+          if (sp.width && sp.height) specBits.push(sp.width + "×" + sp.height);
+          if (sp.dpi) specBits.push(sp.dpi + " dpi");
+          specBits.push(cur.size);
+          parts.push(
+            '<div class="fig-spec-foot">' +
+              "<span>" + esc(specBits.join(" · ")) + "</span>" +
+              (sp.low_res ? '<span class="fig-rel-stale">分辨率偏低</span>' : "") +
+            "</div>"
+          );
+        }
+
         parts.push("</div>");
         detailEl.innerHTML = parts.join("");
         if (state.editingCommentId) {
@@ -5815,6 +6464,9 @@
         if (viewName !== "academic" && location.hash === "#academic") {
           history.replaceState(null, "", location.pathname + location.search);
         }
+        if (viewName !== "atlas" && location.hash === "#atlas") {
+          history.replaceState(null, "", location.pathname + location.search);
+        }
         if (state.view === "timeline" && viewName !== "timeline") {
           state.customDiffSeq += 1;
           document.getElementById("tl-compare-status").textContent = "";
@@ -5840,6 +6492,7 @@
         else if (viewName === "academic" && openAcademic) openAcademic();
         else if (viewName === "research" && openResearch) openResearch();
         else if (viewName === "venue" && openVenue) openVenue();
+        else if (viewName === "atlas" && openAtlas) openAtlas();
         else if (viewName === "learning" && openLearning) openLearning(options);
         else if (viewName === "timeline") renderTimelineView();
         else if (viewName === "files") renderFilesView();
@@ -6599,6 +7252,7 @@
         var jumpPara = t.closest("[data-jump-para]");
         if (jumpPara) {
           hideFigPopover();
+          if (state.view !== "review") switchView("review");
           var jp = (jumpPara.getAttribute("data-jump-para") || "").split(":");
           var targetP = findElByAttrs(document, "[data-sec-id][data-para-idx]", [["data-sec-id", jp[0] || ""], ["data-para-idx", jp[1] || ""]]);
           if (!targetP && (state.onlyChanged || state.onlyMeasurements)) {
@@ -7027,6 +7681,7 @@
         if (figNav) {
           state.activeFigIdx = parseInt(figNav.getAttribute("data-fig-idx"), 10);
           state.figCompareVerIdx = 0;
+          state.figCaptionExpanded = false;
           renderFiguresView();
           return;
         }
@@ -7035,6 +7690,64 @@
         if (figModeBtn) {
           state.figCompareMode = figModeBtn.getAttribute("data-fig-mode") || "single";
           renderFiguresView();
+          return;
+        }
+
+        var figTabBtn = t.closest("[data-fig-tab]");
+        if (figTabBtn) {
+          state.figRailTab = figTabBtn.getAttribute("data-fig-tab") || "comments";
+          renderFiguresView();
+          return;
+        }
+
+        var pickFigVer = t.closest("[data-pick-fig-ver]");
+        if (pickFigVer) {
+          var pv = parseInt(pickFigVer.getAttribute("data-pick-fig-ver"), 10);
+          if (pv < 0 || isNaN(pv)) {
+            state.figCompareMode = "single";
+          } else {
+            state.figCompareVerIdx = pv;
+            if (state.figCompareMode === "single") state.figCompareMode = "slider";
+          }
+          renderFiguresView();
+          return;
+        }
+
+        if (t.closest("#fig-toggle-cap")) {
+          state.figCaptionExpanded = !state.figCaptionExpanded;
+          renderFiguresView();
+          return;
+        }
+
+        var revealBtn = t.closest("[data-reveal-path]");
+        if (revealBtn && LIVE) {
+          var rpath = revealBtn.getAttribute("data-reveal-path") || "";
+          if (rpath) {
+            revealBtn.disabled = true;
+            fetch("/api/reveal", {
+              method: "POST",
+              headers: { "Content-Type": "application/json", "X-SPV-Token": LIVE.csrf_token },
+              body: JSON.stringify({ rel_path: rpath })
+            }).then(function (r) {
+              if (!r.ok) throw new Error("reveal_failed");
+              revealBtn.textContent = "已打开";
+              window.setTimeout(function () { revealBtn.textContent = "定位"; revealBtn.disabled = false; }, 1200);
+            }).catch(function () {
+              revealBtn.textContent = "失败";
+              window.setTimeout(function () { revealBtn.textContent = "定位"; revealBtn.disabled = false; }, 1400);
+            });
+          }
+          return;
+        }
+
+        var copyRelBtn = t.closest("[data-copy-rel]");
+        if (copyRelBtn) {
+          var cpath = copyRelBtn.getAttribute("data-copy-rel") || "";
+          if (cpath) {
+            copyText(cpath);
+            copyRelBtn.textContent = "已复制";
+            window.setTimeout(function () { copyRelBtn.textContent = "复制"; }, 1100);
+          }
           return;
         }
 
@@ -7206,9 +7919,13 @@
           refreshExportPreview();
           return;
         }
-        if (ev.target && ev.target.id === "fig-ver-select") {
-          state.figCompareVerIdx = parseInt(ev.target.value, 10) || 0;
-          renderFiguresView();
+        if (ev.target && (ev.target.id === "fig-ver-select" || ev.target.id === "fig-ver-older")) {
+          var vSel = parseInt(ev.target.value, 10);
+          if (!isNaN(vSel) && vSel >= 0) {
+            state.figCompareVerIdx = vSel;
+            if (state.figCompareMode === "single") state.figCompareMode = "slider";
+            renderFiguresView();
+          }
           return;
         }
         if (ev.target && ev.target.id === "sel-compare-base") {
@@ -7235,6 +7952,17 @@
       });
 
       document.addEventListener("keydown", function (ev) {
+        if (ev.code === "Space" && state.view === "figures" && !ev.ctrlKey && !ev.metaKey && !ev.altKey) {
+          var tag = (ev.target && ev.target.tagName) || "";
+          var isEditable = tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || (ev.target && ev.target.isContentEditable);
+          var zDlgS = document.getElementById("zoom-dlg");
+          var eDlgS = document.getElementById("export-dlg");
+          if (!isEditable && !(zDlgS && zDlgS.open) && !(eDlgS && eDlgS.open) && document.getElementById("fig-peek-wrap")) {
+            ev.preventDefault();
+            setFigPeek(true);
+            return;
+          }
+        }
         if (ev.key === "Escape" && figPopoverEl && figPopoverEl.classList.contains("is-open")) {
           hideFigPopover();
         }
@@ -7317,15 +8045,52 @@
           state.readerHitIdx = -1;
           applyReaderSearchHighlight();
         } else if (ev.target && ev.target.id === "fig-curtain-range") {
-          var parsedV = parseInt(ev.target.value, 10);
-          var v = Math.max(0, Math.min(100, isNaN(parsedV) ? 50 : parsedV));
-          state.figSliderPct = v;
-          var ov = document.getElementById("fig-curtain-overlay");
-          var dv = document.getElementById("fig-curtain-divider");
-          if (ov) ov.style.clipPath = "inset(0 " + (100 - v) + "% 0 0)";
-          if (dv) dv.style.left = v + "%";
+          applyFigCurtainPct(ev.target.value);
         }
       });
+
+      function applyFigCurtainPct(rawVal) {
+        var parsedV = parseFloat(rawVal);
+        var v = Math.max(0, Math.min(100, isNaN(parsedV) ? 50 : parsedV));
+        state.figSliderPct = v;
+        var ov = document.getElementById("fig-curtain-overlay");
+        var dv = document.getElementById("fig-curtain-divider");
+        var rg = document.getElementById("fig-curtain-range");
+        if (ov) ov.style.clipPath = "inset(0 " + (100 - v) + "% 0 0)";
+        if (dv) dv.style.left = v + "%";
+        if (rg && Number(rg.value) !== Math.round(v)) rg.value = String(Math.round(v));
+      }
+
+      function setFigPeek(active) {
+        var wrap = document.getElementById("fig-peek-wrap");
+        var btn = document.getElementById("fig-peek-btn");
+        if (wrap) wrap.classList.toggle("is-peeking", !!active);
+        if (btn) btn.classList.toggle("is-peeking", !!active);
+      }
+
+      var figCurtainDragging = false;
+      document.addEventListener("pointerdown", function (ev) {
+        if (ev.target && ev.target.closest && ev.target.closest("#fig-peek-btn")) {
+          setFigPeek(true);
+          return;
+        }
+        var st = ev.target && ev.target.closest ? ev.target.closest("#fig-curtain-stage") : null;
+        if (!st) return;
+        figCurtainDragging = true;
+        var rect = st.getBoundingClientRect();
+        if (rect.width > 0) applyFigCurtainPct(((ev.clientX - rect.left) / rect.width) * 100);
+      });
+      document.addEventListener("pointermove", function (ev) {
+        if (!figCurtainDragging) return;
+        var st = document.getElementById("fig-curtain-stage");
+        if (!st) { figCurtainDragging = false; return; }
+        var rect = st.getBoundingClientRect();
+        if (rect.width > 0) applyFigCurtainPct(((ev.clientX - rect.left) / rect.width) * 100);
+      });
+      document.addEventListener("pointerup", function () { figCurtainDragging = false; setFigPeek(false); });
+      document.addEventListener("pointercancel", function () { figCurtainDragging = false; setFigPeek(false); });
+      document.addEventListener("keyup", function (ev) { if (ev.code === "Space") setFigPeek(false); });
+      window.addEventListener("blur", function () { figCurtainDragging = false; setFigPeek(false); });
 
       document.getElementById("import-file-input").addEventListener("change", function (e) {
         var file = e.target.files && e.target.files[0];
@@ -7447,7 +8212,7 @@
       if (desktopOrigin && new URLSearchParams(window.location.search).get("embed") === "desktop") {
         document.body.classList.add("is-desktop-embed");
       }
-      var openLearning, openVenue, openOverview, openResearch, openAcademic;
+      var openLearning, openVenue, openOverview, openResearch, openAcademic, openAtlas;
       /*SPV_LEARNING*/
       initTopbar();
       var initMs = currentMs();
@@ -7490,6 +8255,7 @@
           if (openResearch && /^#research(\/|$)/.test(location.hash) && state.view === "review") switchView("research");
           if (openOverview && location.hash === "#overview" && state.view === "review") switchView("overview");
           if (openVenue && location.hash === "#venue" && state.view === "review") switchView("venue");
+          if (openAtlas && location.hash === "#atlas" && state.view === "review") switchView("atlas");
           if (openLearning && ["#learning","#venue-compare"].includes(location.hash) && state.view === "review") switchView("learning");
         });
         startLivePolling();

@@ -176,7 +176,7 @@ if (LIVE && !DATA.share_mode) openResearch = (function () {
     return head("参考文献学习　 / 　"+(r.line?"VENUE-PROFILE.md · 第 "+r.line+" 行":"分节统计缓存"),title)+
       brief("样刊观察只供参考。原稿对照沿用记录时的版本。")+
       (conflict?note("期刊档案列了 "+baseline+" 篇样刊，分节缓存纳入 "+actual+" 篇。两处样本数量不同，统计分开展示。"):"")+
-      chips(secs.slice(0,4).map(s=>readLink(primary(),s)).join("")+go("venue","期刊格式"))+
+      chips(secs.slice(0,4).map(s=>readLink(primary(),s)).join("")+go("venue","期刊格式")+(typeof openAtlas==="function"?go("atlas","本刊图鉴与样刊原句库"):""))+
       group("章节写法",rules.map(line).join("")||brief("尚未记录本节写法。"))+
       group("样刊来源 · 分节缓存",samples)+group("逐篇统计 · 期刊档案",table(r.samples))+
       group("写法与原稿对照",r.pairs.map(line).join(""))+group("样刊统计",table(r.metrics))+

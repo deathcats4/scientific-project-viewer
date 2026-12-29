@@ -139,9 +139,9 @@ def _extract_figure_labels(text: str) -> list[str]:
     if re.search(r"\bGraphical[\s_-]?Abstract\b", text, re.IGNORECASE):
         add("GA")
 
-    # Main figures: Fig. 1, Fig. 1–10, 图 5 (strictly excluding Fig. S1 / 附图 S1)
+    # Main figures: Fig. 1, Fig. 1–10, 图 5 (strictly excluding Fig. S1 / 附图 S1 and ratios like 图 1:1)
     for m in re.finditer(
-        r"(?:\bFigs?\.?\s*(?!S)(\d{1,2})(?:\s*[–\-]\s*(\d{1,2}))?|(?<!附)图\s*(?!S)(\d{1,2})(?:\s*[–\-]\s*(\d{1,2}))?)",
+        r"(?:\bFigs?\.?\s*(?!S)(\d{1,2})(?!\s*[:：]\s*\d)(?:\s*[–\-]\s*(\d{1,2}))?|(?<!附)(?<!\d\s)图\s*(?!S)(\d{1,2})(?!\s*[:：]\s*\d)(?:\s*[–\-]\s*(\d{1,2}))?)",
         text,
         re.IGNORECASE,
     ):
@@ -156,6 +156,12 @@ def _extract_figure_labels(text: str) -> list[str]:
             for n in range(a, b + 1):
                 add(f"Fig. {n}")
     return found
+
+
+_WHOLE_PROJECT_NOISE_RE = re.compile(
+    r"(?:manuscript_lint|零警告对齐|\d+\s*篇文献闭环|体检\s*0\s*错|--fail-on-placeholders|同步中文审阅稿|清理临时脚本)",
+    re.IGNORECASE,
+)
 
 
 def _extract_section_keys(text: str) -> list[str]:
@@ -173,19 +179,33 @@ def _extract_section_keys(text: str) -> list[str]:
 
 
 def _focus_figure_clause(text: str, fig_label: str) -> str:
-    """Keep only the specific clauses mentioning fig_label to avoid dragging unrelated sentences."""
+    """Keep only specific clauses mentioning fig_label; return empty string for unrelated or noisy logs."""
     parts = re.split(r"[；;。]", text)
-    matched = []
+    matched: list[str] = []
     for p in parts:
         c = p.strip(" -–—:：,，")
-        if not c or len(c) < 8:
+        if not c or len(c) < 6:
             continue
-        if fig_label in _extract_figure_labels(c):
-            matched.append(c)
-    if matched:
-        joined = "；".join(matched)
-        return joined[:175].rstrip(" ,，、；;") + ("…" if len(joined) > 175 else "")
-    return text[:175].rstrip(" ,，、；;") + ("…" if len(text) > 175 else "")
+        labels_in_c = _extract_figure_labels(c)
+        if fig_label not in labels_in_c:
+            continue
+        # If this clause is long and mixes multiple figures or project-wide lint chatter, narrow down by comma
+        if len(c) > 70 and (len(labels_in_c) > 2 or _WHOLE_PROJECT_NOISE_RE.search(c)):
+            sub_hits = [
+                sp.strip(" -–—:：,，、")
+                for sp in re.split(r"[，,]", c)
+                if sp.strip() and fig_label in _extract_figure_labels(sp) and not _WHOLE_PROJECT_NOISE_RE.search(sp)
+            ]
+            if sub_hits:
+                matched.append("，".join(sub_hits))
+            continue
+        if _WHOLE_PROJECT_NOISE_RE.search(c):
+            continue
+        matched.append(c)
+    if not matched:
+        return ""
+    joined = "；".join(matched)
+    return joined[:110].rstrip(" ,，、；;") + ("…" if len(joined) > 110 else "")
 
 
 def _is_bare_heading_fragment(text: str) -> bool:
@@ -446,8 +466,8 @@ def parse_index_timeline(root: Path) -> tuple[list[dict[str, Any]], dict[str, li
         combined = f"{title}。{desc}"
         fig_labels = _extract_figure_labels(combined)
         for fl in fig_labels:
-            focused = _focus_figure_clause(desc, fl)
-            if _is_bare_heading_fragment(focused):
+            focused = _focus_figure_clause(desc, fl) or _focus_figure_clause(title, fl)
+            if not focused or _is_bare_heading_fragment(focused):
                 continue
             fig_history.setdefault(fl, []).append(
                 {
@@ -505,6 +525,8 @@ def parse_changelog_and_task_reasons(
 
             for fl in _extract_figure_labels(clean):
                 focused = _focus_figure_clause(clean, fl)
+                if not focused:
+                    continue
                 fb = fig_history.setdefault(fl, [])
                 if not any(existing["detail"][:24] == focused[:24] for existing in fb):
                     fb.append(
@@ -661,12 +683,23 @@ def extract_project_history(root: Path, figure_labels: list[str]) -> dict[str, A
                     )
 
         # Plan A TASK_MANAGER / CHANGELOG (more specific clauses) + INDEX milestones
+        seen_versions: set[str] = {
+            (m.get("version") or "").lower()
+            for m in merged
+            if m.get("version") and m.get("version") != "—"
+        }
         for src_bucket in (log_figs.get(fl, []), idx_figs.get(fl, [])):
             for item in src_bucket:
+                ver_key = (item.get("version") or "").lower()
                 sig = f"{item['version']}:{item['detail'][:22]}"
                 if sig in seen_sigs:
                     continue
+                # Avoid piling duplicate noisy rows for the same version across multiple logs
+                if ver_key and ver_key != "—" and ver_key in seen_versions:
+                    continue
                 seen_sigs.add(sig)
+                if ver_key and ver_key != "—":
+                    seen_versions.add(ver_key)
                 merged.append(
                     {
                         "version": item["version"],

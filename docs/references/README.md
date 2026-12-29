@@ -30,6 +30,7 @@
 | **C · 写作经验与跨项目偏好分层** | Obsidian、Plannotator / Coding Agent 规则文件 | 项目专属规则与跨项目个人偏好物理分层；保留来源与停用历史 | 不默认把单篇稿件的私有判断泄漏到其他项目 | [跨领域 3](workbench-and-client-benchmarks.md#3-长文出版与本地知识库) |
 | **图件演进、空间框选与导师免账号分享** | Frame.io、Figma Dev Mode、PaperDiff | 同图多版本自动叠层对比（Version Stack）；免账号只读外链审片（Review Link）；画布框选与批注状态双向联动；审阅/编辑物理隔离 | 不引入云端图床托管或账号体系，继续保持离线/单文件分享与本机只读 | [跨领域 2](workbench-and-client-benchmarks.md#2-影视设计审片与空间批注工作台) |
 | **无 Git 混杂目录、Word/LaTeX 差异与数值核对** | Scrivener、PaperDiff、`awesome-latex-skills`、`word-for-dobby` | 面向非程序员的命名快照与差异高亮；带单位科学数值按位置前后对照；OOXML 上下标/公式与 LaTeX 词法遮蔽 | 不强制用户迁移到专有云端格式或单文件 Markdown | [科研口 3 / 4](workbench-and-client-benchmarks.md#科研口参考项目详录) |
+| **参考文献学习 / 图鉴与样刊知识库展示** | Eagle、Mobbin、Readwise Reader | 渐进披露三栏：单行工具栏 + 左侧窄分类目录（带实时计数）+ 中间纯净图卡（仅图+1行标签）/高亮原句流 + 右侧按需详情检查器 | 不在图卡里堆叠多行图题/长文件名，不垂直堆叠多层筛选横幅 | [跨领域 5](workbench-and-client-benchmarks.md#5-视觉素材库与知识库渐进披露) |
 | **D · 本地主权与客户端分发风险控制** | Positron、Zettlr、OpenAI Prism（反面）、Conductor（反面） | 文件与状态留在用户本机磁盘，客户端和模型可替换；先用轻量外壳验证复核闭环再投入独立打包 | 不把核心数据锁在云端平台，避免停服或收购导致工作流中断 | [推进依据](workbench-and-client-benchmarks.md#为什么推荐跨领域借鉴与推进当前工作台路线) |
 
 ---
