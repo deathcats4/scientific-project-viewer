@@ -2551,8 +2551,12 @@
       .compare-grid { gap: 8px; padding-right: 16px; }
     }
     body.is-desktop-embed .topbar-brand { display: none; }
-    body.is-desktop-embed .topbar { justify-content: space-between; gap: 10px; padding: 0 14px; }
-    body.is-desktop-embed .topbar-nav { gap: 2px; scrollbar-width: thin; }
+    body.is-desktop-embed .topbar { height: 40px; justify-content: space-between; gap: 10px; padding: 0 14px; }
+    body.is-desktop-embed .topbar-nav { display: none; }
+    .desktop-view-crumb { display: none; align-items: center; gap: 8px; min-width: 0; font-size: 13px; color: var(--ink-2); }
+    body.is-desktop-embed .desktop-view-crumb { display: inline-flex; }
+    .desktop-view-crumb strong { color: var(--ink); font-size: 13.5px; font-weight: 700; white-space: nowrap; }
+    .desktop-view-crumb span { color: var(--ink-3); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 340px; }
     body.is-desktop-embed .nav-tab { padding: 0 9px; font-size: 13px; white-space: nowrap; }
   </style>
 </head>
@@ -2562,6 +2566,10 @@
       <span class="brand-name" id="tb-name"></span>
       <span class="brand-ver" id="tb-ver"></span>
       <span class="brand-venue" id="tb-venue"></span>
+    </div>
+    <div class="desktop-view-crumb" id="desktop-view-crumb">
+      <strong id="desktop-crumb-title">文稿审阅</strong>
+      <span id="desktop-crumb-sub"></span>
     </div>
     <nav class="topbar-nav" id="main-nav">
       <button type="button" class="nav-tab is-active" data-view="review">文稿审阅</button>
@@ -3503,6 +3511,7 @@
           state.comments.length ? (LIVE ? "批注已存至磁盘" : "批注已存至浏览器") : "暂无草稿";
         el.title = "查看未提交草稿和保存状态";
         document.getElementById("backup-reminder").hidden = !!LIVE || !state.comments.length || backupCount < 10;
+        postDesktopMeta();
       }
 
       function countForBackup() {
@@ -3882,24 +3891,127 @@
           });
       }
 
+      var DESKTOP_VIEW_LABELS = {
+        overview: ["项目总览", "进展摘要、论断与下一步"],
+        review: ["文稿审阅", "正文阅读、修订对比与行内批注"],
+        figures: ["图件演进", "同图多版本对比与空间框选批注"],
+        timeline: ["历代脉络", "跨版本演进与任意两版对比"],
+        files: ["文件与归档", "项目目录盘点与安全归档建议"],
+        research: ["研究与论证", "论断证据、样刊对照与投稿盘点"],
+        venue: ["期刊格式", "投稿指南条款与成品核对"],
+        learning: ["写作经验", "项目要求、文风参考与修改历史"],
+        academic: ["学术工具", "任务预览与本机插件协作"]
+      };
+
+      function updateDesktopCrumb(viewName) {
+        var pair = DESKTOP_VIEW_LABELS[viewName] || ["文稿审阅", ""];
+        var tEl = document.getElementById("desktop-crumb-title");
+        var sEl = document.getElementById("desktop-crumb-sub");
+        if (tEl) tEl.textContent = pair[0];
+        if (sEl) sEl.textContent = pair[1];
+      }
+
       function currentDesktopMeta() {
         var ms = currentMs();
+        var resMap = DATA.comment_results || {};
+        var pendingComments = [];
+        var staleCount = 0;
+        (state.comments || []).forEach(function (c) {
+          var isApplied = !!(resMap[c.id] && resMap[c.id].resolution === "applied");
+          if (isApplied) return;
+          var isStale = !!(ms && c.target_type !== "figure" && c.target_type !== "document" && staleAnchor(c, ms));
+          if (isStale) staleCount += 1;
+          pendingComments.push({
+            kind: isStale ? "stale" : "comment",
+            id: c.id || "",
+            title: c.figure ? ("图件 " + c.figure) : (c.section_title || (c.target_type === "document" ? "全文批注" : "正文批注")),
+            preview: String(c.body || "").replace(/\s+/g, " ").slice(0, 90),
+            view: c.target_type === "figure" ? "figures" : "review",
+            sectionId: c.section_id || "",
+            figLabel: c.figure || "",
+            stale: isStale
+          });
+        });
+        var draftItems = [];
+        drafts.forEach(function (d, key) {
+          if (!d || !String(d.body || "").trim()) return;
+          draftItems.push({
+            kind: "draft",
+            id: String(key),
+            title: d.figure ? ("草稿 · " + d.figure) : ("草稿 · " + (d.section_title || "未提交批注")),
+            preview: String(d.body || "").replace(/\s+/g, " ").slice(0, 90),
+            view: d.figure ? "figures" : "review",
+            sectionId: d.section_id || "",
+            figLabel: d.figure || ""
+          });
+        });
+        var decisionItems = (DATA.decisions || []).slice(0, 12).map(function (d, idx) {
+          return {
+            kind: "decision",
+            id: "dec-" + idx,
+            title: d.title || ("待决事项 0" + (idx + 1)),
+            preview: String(d.body || "").replace(/\s+/g, " ").slice(0, 90),
+            view: "timeline",
+            sectionId: "",
+            figLabel: ""
+          };
+        });
+        var inboxItems = draftItems.concat(pendingComments.slice(0, 30), decisionItems).slice(0, 50);
         return {
           type: "spv-workbench-ready",
           projectId: DATA.project_id || "",
           projectName: (DATA.project && DATA.project.name) || "",
           activeManuscript: ms ? (ms.curr_rel || ms.version_label || ms.label || "") : "",
           activeVersion: ms ? (ms.version_label || "") : "",
+          activeView: state.view || "review",
           commentCount: state.comments.length,
-          draftCount: drafts.size
+          pendingCommentCount: pendingComments.length,
+          staleCommentCount: staleCount,
+          draftCount: draftItems.length,
+          counts: {
+            figures: (DATA.figures || []).length,
+            timeline: (DATA.timeline || []).length,
+            comments: state.comments.length,
+            pendingComments: pendingComments.length,
+            drafts: draftItems.length,
+            decisions: (DATA.decisions || []).length,
+            stale: staleCount
+          },
+          sections: (ms && ms.sections ? ms.sections : []).slice(0, 120).map(function (s) {
+            return {
+              id: s.id || "",
+              heading: s.heading || "",
+              level: s.level || 1,
+              hasChanges: !!s.has_changes
+            };
+          }),
+          figures: (DATA.figures || []).slice(0, 80).map(function (f) {
+            return {
+              label: f.label || "",
+              caption: String(f.caption || f.name || f.rel_path || "").slice(0, 90),
+              relPath: f.rel_path || ""
+            };
+          }),
+          inboxItems: inboxItems
         };
       }
 
-      function postDesktopMeta() {
+      var desktopMetaTimer = null;
+      function postDesktopMeta(immediate) {
         if (!LIVE || !window.parent || window.parent === window) return;
-        try {
-          window.parent.postMessage(currentDesktopMeta(), "*");
-        } catch (_) {}
+        var send = function () {
+          desktopMetaTimer = null;
+          try {
+            window.parent.postMessage(currentDesktopMeta(), "*");
+          } catch (_) {}
+        };
+        if (immediate) {
+          clearTimeout(desktopMetaTimer);
+          send();
+          return;
+        }
+        clearTimeout(desktopMetaTimer);
+        desktopMetaTimer = setTimeout(send, 120);
       }
 
       function applyFreshState(fresh, candidateToken) {
@@ -4015,6 +4127,7 @@
         var el = document.getElementById("cnt-cmt");
         el.textContent = String(state.comments.length);
         el.classList.toggle("has-items", state.comments.length > 0);
+        postDesktopMeta();
       }
 
       function initTopbar() {
@@ -5698,6 +5811,7 @@
           history.replaceState(null, "", location.pathname + location.search);
         }
         state.view = viewName;
+        updateDesktopCrumb(viewName);
         updateCommentAccess();
         document.querySelectorAll(".nav-tab").forEach(function (t) {
           t.classList.toggle("is-active", t.getAttribute("data-view") === viewName);
@@ -5714,6 +5828,7 @@
         else if (viewName === "learning" && openLearning) openLearning(options);
         else if (viewName === "timeline") renderTimelineView();
         else if (viewName === "files") renderFilesView();
+        postDesktopMeta(true);
       }
 
       function openParagraphDraft(secId, paraIdx, quote, prefix, suffix, charStart, charEnd) {
@@ -6097,7 +6212,27 @@
           if (ev.source !== window.parent || !ev.data || typeof ev.data !== "object") return;
           var msg = ev.data;
           if (msg.type === "spv-desktop-ping") {
-            postDesktopMeta();
+            postDesktopMeta(true);
+          } else if (msg.type === "spv-desktop-navigate") {
+            var targetView = String(msg.view || "review");
+            if (msg.figLabel) {
+              gotoFigureStudio(String(msg.figLabel));
+            } else {
+              switchView(targetView);
+              if (targetView === "review" && msg.sectionId) {
+                var secId = String(msg.sectionId);
+                state.activeSectionId = secId;
+                renderOutline();
+                renderInspector();
+                window.requestAnimationFrame(function () {
+                  var blk = document.getElementById("block-" + secId);
+                  if (blk) blk.scrollIntoView({ behavior: "smooth", block: "start" });
+                });
+              }
+            }
+            if (msg.openDrafts && typeof openDraftList === "function") {
+              openDraftList();
+            }
           } else if (msg.type === "spv-desktop-flush") {
             flushDraftsAwait().then(function (ok) {
               desktopSwitchApproved = !!(ok && !state.savingDraft && !state.syncInFlight && !state.syncPending);
@@ -6135,6 +6270,17 @@
                   error: String(err && err.message || "rescan_failed")
                 }, "*");
               });
+          }
+        });
+      }
+
+      if (LIVE && window.parent && window.parent !== window) {
+        document.addEventListener("keydown", function (ev) {
+          if ((ev.ctrlKey || ev.metaKey) && !ev.altKey && String(ev.key || "").toLowerCase() === "k") {
+            ev.preventDefault();
+            try {
+              window.parent.postMessage({ type: "spv-desktop-open-palette" }, "*");
+            } catch (_) {}
           }
         });
       }

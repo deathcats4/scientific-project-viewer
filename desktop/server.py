@@ -236,6 +236,15 @@ def create_desktop_server(
                 self._send_json(200, state)
                 return
 
+            if path == "/api/desktop/recent/stage":
+                target = str(body.get("path") or "")
+                stage = str(body.get("stage") or "")
+                recent = manager.set_recent_stage(target, stage)
+                state = manager.get_state()
+                state["recent"] = recent
+                self._send_json(200, state)
+                return
+
             if path == "/api/desktop/meta":
                 state = manager.update_active_meta(
                     project_id=str(body.get("project_id") or ""),

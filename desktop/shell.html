@@ -10,10 +10,12 @@
       --surface: #ffffff;
       --rail: #f8f9f8;
       --line: #dce2e5;
+      --line-strong: #c5cfd6;
       --ink: #1e3142;
       --ink-2: #526575;
       --ink-3: #768896;
       --accent: #173752;
+      --accent-soft: #e9f0f6;
       --accent-hover: #244f73;
       --ok-bg: #e5f3ec;
       --ok-ink: #1c664e;
@@ -22,6 +24,8 @@
       --err-bg: #fcebe9;
       --err-ink: #9f2d20;
       --bar-h: 46px;
+      --rail-w: 198px;
+      --rail-w-mini: 54px;
       --font-sans: "Microsoft YaHei UI", "PingFang SC", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
       --font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
     }
@@ -54,24 +58,27 @@
       display: flex;
       align-items: center;
       justify-content: space-between;
-      gap: 12px;
-      padding: 0 14px;
+      gap: 10px;
+      padding: 0 12px;
       background: var(--surface);
       border-bottom: 1px solid var(--line);
       user-select: none;
       position: relative;
       z-index: 30;
     }
-    .bar-left, .bar-right {
+    .bar-left, .bar-mid, .bar-right {
       display: flex;
       align-items: center;
-      gap: 8px;
+      gap: 7px;
       min-width: 0;
     }
-    .bar-left { flex: 1; }
+    .bar-left { flex: 1 1 auto; }
+    .bar-mid { flex: 0 1 310px; justify-content: center; }
+    .bar-right { flex: none; }
+
     .brand-mark {
-      width: 26px;
-      height: 26px;
+      width: 28px;
+      height: 28px;
       flex: none;
       border-radius: 6px;
       background: var(--accent);
@@ -82,6 +89,7 @@
       border: 0;
       padding: 0;
     }
+    .brand-mark:hover { background: var(--accent-hover); }
     .brand-mark i {
       display: block;
       height: 2px;
@@ -94,8 +102,8 @@
     .project-pill {
       display: inline-flex;
       align-items: center;
-      gap: 7px;
-      max-width: min(560px, 54vw);
+      gap: 6px;
+      max-width: min(460px, 42vw);
       padding: 4px 10px;
       border-radius: 7px;
       border: 1px solid var(--line);
@@ -103,46 +111,73 @@
       text-align: left;
       min-width: 0;
     }
-    .project-pill:hover { border-color: #b7c5ce; background: #f0f4f6; }
+    .project-pill:hover { border-color: var(--line-strong); background: #f0f4f6; }
     .project-pill-name {
       font-weight: 700;
       color: var(--ink);
       white-space: nowrap;
       overflow: hidden;
       text-overflow: ellipsis;
-      max-width: 210px;
+      max-width: 185px;
     }
     .parent-badge {
-      font-size: 11.5px;
+      font-size: 11px;
       color: var(--ink-2);
       background: #e6ecef;
       padding: 1px 6px;
       border-radius: 4px;
       white-space: nowrap;
-      max-width: 140px;
+      max-width: 120px;
       overflow: hidden;
       text-overflow: ellipsis;
     }
     .ms-sep { color: #b9c5cc; }
     .ms-badge {
       font-family: var(--font-mono);
-      font-size: 12px;
+      font-size: 11.5px;
       color: var(--accent);
       white-space: nowrap;
       overflow: hidden;
       text-overflow: ellipsis;
-      max-width: 210px;
+      max-width: 165px;
     }
-    .caret {
-      font-size: 10px;
+    .caret { font-size: 10px; color: var(--ink-3); margin-left: 2px; }
+
+    /* Global Ctrl+K search trigger */
+    .palette-trigger {
+      display: inline-flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      width: 100%;
+      max-width: 300px;
+      padding: 4px 10px;
+      border-radius: 7px;
+      border: 1px solid var(--line);
+      background: var(--rail);
       color: var(--ink-3);
-      margin-left: 2px;
+      font-size: 12px;
+      white-space: nowrap;
+      overflow: hidden;
+    }
+    .palette-trigger:hover { border-color: var(--line-strong); background: #f0f4f6; color: var(--ink-2); }
+    .palette-trigger-text { overflow: hidden; text-overflow: ellipsis; }
+    .kbd {
+      font-family: var(--font-mono);
+      font-size: 10.5px;
+      color: var(--ink-2);
+      background: var(--surface);
+      border: 1px solid var(--line);
+      border-radius: 4px;
+      padding: 0 5px;
+      line-height: 1.5;
+      flex: none;
     }
 
     .status-pill {
-      font-size: 12px;
+      font-size: 11.5px;
       font-weight: 600;
-      padding: 3px 9px;
+      padding: 3px 8px;
       border-radius: 999px;
       white-space: nowrap;
     }
@@ -157,7 +192,7 @@
       align-items: center;
       justify-content: center;
       gap: 5px;
-      padding: 5px 11px;
+      padding: 5px 10px;
       border-radius: 6px;
       border: 1px solid var(--line);
       background: var(--surface);
@@ -166,7 +201,7 @@
       font-weight: 600;
       white-space: nowrap;
     }
-    .btn:hover:not(:disabled) { background: #f0f4f6; border-color: #b7c5ce; }
+    .btn:hover:not(:disabled) { background: #f0f4f6; border-color: var(--line-strong); }
     .btn:disabled { opacity: 0.45; cursor: not-allowed; }
     .btn-primary {
       background: var(--accent);
@@ -180,14 +215,162 @@
       color: var(--err-ink);
     }
     .btn-danger:hover:not(:disabled) { background: #f7dcd8; }
-    .btn-lg { padding: 9px 18px; font-size: 13.5px; }
+    .btn-lg { padding: 8px 16px; font-size: 13.5px; }
+    .btn.is-active { background: var(--accent-soft); border-color: #a6bdd0; color: var(--accent); }
+
+    .pill-count {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      min-width: 17px;
+      height: 17px;
+      padding: 0 5px;
+      border-radius: 999px;
+      font-family: var(--font-mono);
+      font-size: 11px;
+      font-weight: 700;
+      background: #e5ecef;
+      color: var(--ink-2);
+    }
+    .pill-count.is-alert { background: var(--accent); color: #fff; }
+    .pill-count.is-warn { background: var(--warn-bg); color: var(--warn-ink); }
+
+    /* Main workbench body: Left 4-group rail + Stage */
+    .workbench-body {
+      flex: 1;
+      min-height: 0;
+      display: flex;
+      position: relative;
+      overflow: hidden;
+    }
+
+    .wb-rail {
+      width: var(--rail-w);
+      flex: none;
+      display: flex;
+      flex-direction: column;
+      background: var(--rail);
+      border-right: 1px solid var(--line);
+      user-select: none;
+      transition: width 0.14s ease;
+      overflow: hidden;
+    }
+    .wb-rail[hidden] { display: none; }
+    .wb-rail.is-collapsed { width: var(--rail-w-mini); }
+
+    .wb-rail-scroll {
+      flex: 1;
+      min-height: 0;
+      overflow-y: auto;
+      overflow-x: hidden;
+      padding: 10px 8px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+    .nav-group { display: flex; flex-direction: column; gap: 2px; }
+    .nav-group-label {
+      font-size: 11px;
+      font-weight: 700;
+      color: var(--ink-3);
+      letter-spacing: 0.4px;
+      padding: 2px 8px 4px;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .wb-rail.is-collapsed .nav-group-label {
+      font-size: 0;
+      padding: 4px 0;
+      margin: 0 8px;
+      border-top: 1px solid var(--line);
+    }
+    .wb-rail.is-collapsed .nav-group:first-child .nav-group-label { border-top: 0; padding: 0; }
+
+    .rail-item {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      width: 100%;
+      padding: 7px 9px;
+      border-radius: 7px;
+      border: 1px solid transparent;
+      background: transparent;
+      color: var(--ink-2);
+      font-size: 13px;
+      font-weight: 500;
+      text-align: left;
+      white-space: nowrap;
+      transition: background 0.1s ease, color 0.1s ease;
+    }
+    .rail-item:hover { background: #edf1f4; color: var(--ink); }
+    .rail-item.is-active {
+      background: var(--surface);
+      border-color: var(--line);
+      color: var(--accent);
+      font-weight: 700;
+      box-shadow: 0 1px 2px rgba(18, 38, 56, 0.04);
+    }
+    .rail-ico {
+      width: 18px;
+      height: 18px;
+      flex: none;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 12px;
+      font-weight: 700;
+      border-radius: 4px;
+      background: #e8eef2;
+      color: var(--ink-2);
+    }
+    .rail-item.is-active .rail-ico { background: var(--accent); color: #fff; }
+    .rail-text { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+    .rail-badge {
+      font-family: var(--font-mono);
+      font-size: 11px;
+      color: var(--ink-3);
+      background: #e8eef2;
+      padding: 0 5px;
+      border-radius: 999px;
+      line-height: 1.5;
+    }
+    .rail-item.is-active .rail-badge { background: var(--accent-soft); color: var(--accent); }
+    .wb-rail.is-collapsed .rail-item { justify-content: center; padding: 8px 0; }
+    .wb-rail.is-collapsed .rail-text,
+    .wb-rail.is-collapsed .rail-badge { display: none; }
+
+    .wb-rail-foot {
+      flex: none;
+      border-top: 1px solid var(--line);
+      padding: 8px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+    }
+    .rail-toggle-btn {
+      width: 100%;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      padding: 5px 8px;
+      border-radius: 6px;
+      border: 1px solid transparent;
+      background: transparent;
+      color: var(--ink-3);
+      font-size: 12px;
+      font-weight: 600;
+    }
+    .rail-toggle-btn:hover { background: #edf1f4; color: var(--ink); }
 
     /* Recent projects popover */
     .recent-popover {
       position: fixed;
       top: calc(var(--bar-h) + 6px);
-      left: 14px;
-      width: min(480px, calc(100vw - 28px));
+      left: 12px;
+      width: min(490px, calc(100vw - 24px));
       max-height: min(520px, calc(100vh - 80px));
       overflow: auto;
       background: var(--surface);
@@ -218,7 +401,7 @@
       border: 1px solid transparent;
       background: var(--rail);
     }
-    .recent-row:hover { border-color: #c5d2da; background: #f0f4f6; }
+    .recent-row:hover { border-color: var(--line-strong); background: #f0f4f6; }
     .recent-row.is-active { border-color: #88a7be; background: #eaf2f7; }
     .recent-main {
       flex: 1;
@@ -244,11 +427,7 @@
       text-overflow: ellipsis;
       margin-top: 2px;
     }
-    .recent-meta {
-      font-size: 11.5px;
-      color: var(--ink-2);
-      margin-top: 2px;
-    }
+    .recent-meta { font-size: 11.5px; color: var(--ink-2); margin-top: 2px; }
     .missing-tag {
       font-size: 11px;
       font-weight: 600;
@@ -257,6 +436,20 @@
       padding: 1px 6px;
       border-radius: 4px;
     }
+    .stage-tag {
+      font-size: 11px;
+      font-weight: 600;
+      padding: 1px 7px;
+      border-radius: 999px;
+      border: 1px solid var(--line);
+      background: var(--surface);
+      color: var(--ink-2);
+    }
+    .stage-tag.is-draft { background: #eef3f7; border-color: #cad8e4; color: #264d73; }
+    .stage-tag.is-revise { background: var(--warn-bg); border-color: #ebd09e; color: var(--warn-ink); }
+    .stage-tag.is-submit { background: var(--ok-bg); border-color: #b7decb; color: var(--ok-ink); }
+    .stage-tag.is-archive { background: #edf0f2; border-color: #d5dce0; color: var(--ink-3); }
+
     .icon-btn {
       border: 0;
       background: transparent;
@@ -270,6 +463,7 @@
     /* Viewport */
     .stage {
       flex: 1;
+      min-width: 0;
       min-height: 0;
       position: relative;
       background: var(--bg);
@@ -293,9 +487,9 @@
       inset: 0;
       overflow: auto;
       display: flex;
-      align-items: center;
+      align-items: flex-start;
       justify-content: center;
-      padding: 28px 20px;
+      padding: 28px 24px 48px;
     }
     .panel-wrap[hidden] { display: none; }
     .card {
@@ -304,37 +498,131 @@
       border: 1px solid var(--line);
       border-radius: 12px;
       box-shadow: 0 4px 18px rgba(18, 38, 56, 0.05);
-      padding: 28px 30px;
+      padding: 26px 28px;
+      margin: auto 0;
     }
-    .kicker {
+    /* Multi-project Workspace Hub */
+    .hub-shell {
+      width: min(980px, 100%);
+      display: flex;
+      flex-direction: column;
+      gap: 18px;
+    }
+    .hub-hero {
+      background: var(--surface);
+      border: 1px solid var(--line);
+      border-radius: 12px;
+      padding: 22px 24px;
+      box-shadow: 0 2px 12px rgba(18, 38, 56, 0.04);
+    }
+    .hub-hero-top {
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 16px;
+      flex-wrap: wrap;
+    }
+    .hub-hero h1 { margin: 4px 0 6px; font-size: 21px; line-height: 1.35; }
+    .hub-hero p { margin: 0; color: var(--ink-2); font-size: 13px; max-width: 640px; }
+
+    .hub-section {
+      background: var(--surface);
+      border: 1px solid var(--line);
+      border-radius: 12px;
+      padding: 18px 22px;
+    }
+    .hub-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      flex-wrap: wrap;
+      margin-bottom: 14px;
+    }
+    .filter-chips { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+    .chip {
+      padding: 3px 10px;
+      border-radius: 999px;
+      border: 1px solid var(--line);
+      background: var(--rail);
+      color: var(--ink-2);
       font-size: 12px;
+      font-weight: 600;
+    }
+    .chip:hover { border-color: var(--line-strong); color: var(--ink); }
+    .chip.is-active { background: var(--accent); border-color: var(--accent); color: #fff; }
+
+    .hub-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(290px, 1fr));
+      gap: 12px;
+    }
+    .proj-card {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      padding: 14px 15px;
+      border-radius: 10px;
+      border: 1px solid var(--line);
+      background: var(--rail);
+      transition: border-color 0.12s ease, background 0.12s ease;
+    }
+    .proj-card:hover { border-color: #9ab3c7; background: #f3f6f8; }
+    .proj-card-head {
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 8px;
+    }
+    .proj-card-title {
+      font-size: 14.5px;
+      font-weight: 700;
+      color: var(--ink);
+      background: transparent;
+      border: 0;
+      padding: 0;
+      text-align: left;
+      word-break: break-word;
+    }
+    .proj-card-title:hover { color: var(--accent); text-decoration: underline; }
+    .proj-card-tags { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+    .proj-card-metrics {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+      font-size: 12px;
+      color: var(--ink-2);
+    }
+    .metric-chip {
+      font-size: 11.5px;
+      padding: 2px 7px;
+      border-radius: 5px;
+      background: var(--surface);
+      border: 1px solid var(--line);
+      color: var(--ink-2);
+    }
+    .proj-card-foot {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      margin-top: auto;
+      padding-top: 6px;
+      border-top: 1px solid #e5eaed;
+    }
+
+    .kicker {
+      font-size: 11.5px;
       font-weight: 700;
       letter-spacing: 0.6px;
       color: var(--ink-3);
       text-transform: uppercase;
     }
-    .card h1 {
-      margin: 6px 0 8px;
-      font-size: 22px;
-      line-height: 1.35;
-      color: var(--ink);
-    }
-    .card p {
-      margin: 0 0 16px;
-      color: var(--ink-2);
-    }
-    .actions {
-      display: flex;
-      align-items: center;
-      flex-wrap: wrap;
-      gap: 10px;
-      margin: 16px 0 18px;
-    }
-    .path-form {
-      display: flex;
-      gap: 8px;
-      margin: 12px 0 6px;
-    }
+    .card h1 { margin: 6px 0 8px; font-size: 21px; line-height: 1.35; color: var(--ink); }
+    .card p { margin: 0 0 16px; color: var(--ink-2); }
+    .actions { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; margin: 14px 0 14px; }
+    .path-form { display: flex; gap: 8px; margin: 12px 0 4px; }
     .path-input {
       flex: 1;
       min-width: 0;
@@ -345,20 +633,9 @@
       font-family: var(--font-mono);
       font-size: 12.5px;
     }
-    .path-input:focus {
-      outline: 2px solid #88a7be;
-      background: var(--surface);
-    }
-    .section-sep {
-      border: 0;
-      border-top: 1px solid var(--line);
-      margin: 20px 0 14px;
-    }
-    .readonly-note {
-      font-size: 12px;
-      color: var(--ink-3);
-      margin-top: 12px;
-    }
+    .path-input:focus { outline: 2px solid #88a7be; background: var(--surface); }
+    .section-sep { border: 0; border-top: 1px solid var(--line); margin: 18px 0 12px; }
+    .readonly-note { font-size: 12px; color: var(--ink-3); margin-top: 10px; }
 
     .spinner {
       width: 22px;
@@ -370,12 +647,7 @@
       flex: none;
     }
     @keyframes spin { to { transform: rotate(360deg); } }
-    .scan-row {
-      display: flex;
-      align-items: center;
-      gap: 12px;
-      margin-bottom: 12px;
-    }
+    .scan-row { display: flex; align-items: center; gap: 12px; margin-bottom: 12px; }
     .path-box {
       font-family: var(--font-mono);
       font-size: 12px;
@@ -404,6 +676,156 @@
       color: var(--err-ink);
     }
 
+    /* Unified Review Inbox Drawer */
+    .inbox-drawer {
+      position: absolute;
+      top: 0;
+      right: 0;
+      bottom: 0;
+      width: min(370px, 92vw);
+      background: var(--surface);
+      border-left: 1px solid var(--line);
+      box-shadow: -10px 0 28px rgba(18, 38, 56, 0.12);
+      display: none;
+      flex-direction: column;
+      z-index: 45;
+    }
+    .inbox-drawer.is-open { display: flex; }
+    .drawer-head {
+      padding: 12px 14px;
+      border-bottom: 1px solid var(--line);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+    .drawer-title { font-size: 14px; font-weight: 700; color: var(--ink); }
+    .drawer-filters {
+      padding: 8px 14px;
+      border-bottom: 1px solid var(--line);
+      background: var(--rail);
+      display: flex;
+      gap: 6px;
+      flex-wrap: wrap;
+    }
+    .drawer-list {
+      flex: 1;
+      overflow-y: auto;
+      padding: 10px 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .inbox-item {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      padding: 10px 11px;
+      border-radius: 8px;
+      border: 1px solid var(--line);
+      background: var(--rail);
+      text-align: left;
+      width: 100%;
+    }
+    .inbox-item:hover { border-color: #9ab3c7; background: #f0f5f8; }
+    .inbox-item-head { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+    .inbox-kind {
+      font-size: 10.5px;
+      font-weight: 700;
+      padding: 1px 6px;
+      border-radius: 4px;
+      background: #e6ecef;
+      color: var(--ink-2);
+    }
+    .inbox-kind.is-draft { background: var(--warn-bg); color: var(--warn-ink); }
+    .inbox-kind.is-stale { background: var(--err-bg); color: var(--err-ink); }
+    .inbox-kind.is-comment { background: var(--accent-soft); color: var(--accent); }
+    .inbox-kind.is-decision { background: var(--ok-bg); color: var(--ok-ink); }
+    .inbox-title { font-size: 12.5px; font-weight: 700; color: var(--ink); }
+    .inbox-preview { font-size: 12px; color: var(--ink-2); line-height: 1.45; }
+
+    /* Ctrl+K Command Palette */
+    .palette-backdrop {
+      position: fixed;
+      inset: 0;
+      background: rgba(18, 38, 56, 0.34);
+      display: none;
+      align-items: flex-start;
+      justify-content: center;
+      padding-top: 11vh;
+      z-index: 80;
+    }
+    .palette-backdrop.is-open { display: flex; }
+    .palette-modal {
+      width: min(580px, 92vw);
+      max-height: 70vh;
+      background: var(--surface);
+      border: 1px solid var(--line-strong);
+      border-radius: 12px;
+      box-shadow: 0 18px 46px rgba(18, 38, 56, 0.22);
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+    }
+    .palette-input-row {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 11px 14px;
+      border-bottom: 1px solid var(--line);
+    }
+    .palette-input {
+      flex: 1;
+      border: 0;
+      outline: 0;
+      background: transparent;
+      font-size: 14px;
+      color: var(--ink);
+    }
+    .palette-list {
+      flex: 1;
+      overflow-y: auto;
+      padding: 6px;
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+    }
+    .palette-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      width: 100%;
+      padding: 8px 10px;
+      border: 0;
+      border-radius: 7px;
+      background: transparent;
+      text-align: left;
+    }
+    .palette-row:hover,
+    .palette-row.is-selected { background: var(--accent-soft); }
+    .palette-row-main { display: flex; flex-direction: column; min-width: 0; }
+    .palette-row-title { font-size: 13px; font-weight: 600; color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .palette-row-sub { font-size: 11.5px; color: var(--ink-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .palette-row-cat {
+      font-size: 11px;
+      color: var(--ink-3);
+      background: var(--rail);
+      border: 1px solid var(--line);
+      border-radius: 4px;
+      padding: 1px 6px;
+      flex: none;
+    }
+    .palette-foot {
+      padding: 7px 12px;
+      border-top: 1px solid var(--line);
+      background: var(--rail);
+      font-size: 11.5px;
+      color: var(--ink-3);
+      display: flex;
+      justify-content: space-between;
+    }
+
     .toast {
       position: fixed;
       right: 16px;
@@ -419,13 +841,18 @@
       display: none;
     }
     .toast.is-open { display: block; }
+
+    @media (max-width: 980px) {
+      .bar-mid { display: none; }
+      .status-pill { display: none; }
+    }
   </style>
 </head>
 <body>
   <div class="app">
     <header class="desktop-bar">
       <div class="bar-left">
-        <button type="button" class="brand-mark" id="btn-home" title="回到项目选择页" aria-label="回到项目选择页">
+        <button type="button" class="brand-mark" id="btn-home" title="回到多项目工作区首页" aria-label="回到多项目工作区首页">
           <i></i><i></i><i></i>
         </button>
         <button type="button" class="project-pill" id="btn-recent-toggle" aria-expanded="false" aria-controls="recent-popover">
@@ -436,11 +863,21 @@
           <span class="caret">▼</span>
         </button>
       </div>
+      <div class="bar-mid">
+        <button type="button" class="palette-trigger" id="btn-palette" title="快速搜索章节、图件、视图或切换项目 (Ctrl+K)">
+          <span class="palette-trigger-text">搜索章节、图件、视图或项目…</span>
+          <span class="kbd">Ctrl K</span>
+        </button>
+      </div>
       <div class="bar-right">
+        <button type="button" class="btn" id="btn-inbox" disabled title="统一待办收件箱（草稿、批注、位置待核对、待决事项）">
+          <span>收件箱</span>
+          <span class="pill-count" id="inbox-badge">0</span>
+        </button>
         <span class="status-pill is-idle" id="bar-status" role="status">未打开项目</span>
         <button type="button" class="btn btn-primary" id="btn-open-dir">打开目录</button>
         <button type="button" class="btn" id="btn-rescan" disabled>重新扫描</button>
-        <button type="button" class="btn" id="btn-close-project" disabled>切换 / 返回</button>
+        <button type="button" class="btn" id="btn-close-project" disabled>多项目首页</button>
       </div>
     </header>
 
@@ -452,77 +889,180 @@
       <div class="recent-list" id="popover-recent-list"></div>
     </div>
 
-    <main class="stage">
-      <!-- Active workbench iframe -->
-      <div class="frame-wrap" id="frame-wrap">
-        <iframe id="workbench-frame" title="Scientific Project Viewer 审阅页" src="about:blank"></iframe>
-      </div>
-
-      <!-- Idle / Welcome panel -->
-      <div class="panel-wrap" id="panel-idle">
-        <div class="card">
-          <div class="kicker">Scientific Project Viewer · 桌面工作台（A1）</div>
-          <h1>打开一个本地论文目录开始审阅</h1>
-          <p>复用现有只读扫描器与实时看板。目标论文目录全程只读，未提交草稿、正式批注与最近项目记录均保存在项目目录之外。</p>
-          <div class="actions">
-            <button type="button" class="btn btn-primary btn-lg" id="btn-welcome-pick">选择论文目录（只读）</button>
+    <div class="workbench-body">
+      <!-- Left 4-group collapsible workbench navigation -->
+      <aside class="wb-rail" id="workbench-rail" hidden aria-label="工作台视图导航">
+        <div class="wb-rail-scroll" id="rail-nav-groups">
+          <div class="nav-group">
+            <div class="nav-group-label">审阅与修改</div>
+            <button type="button" class="rail-item is-active" data-nav-view="review" title="文稿审阅">
+              <span class="rail-ico">文</span><span class="rail-text">文稿审阅</span>
+            </button>
+            <button type="button" class="rail-item" data-nav-view="figures" title="图件演进">
+              <span class="rail-ico">图</span><span class="rail-text">图件演进</span><span class="rail-badge" id="rail-cnt-fig" hidden></span>
+            </button>
+            <button type="button" class="rail-item" data-nav-view="timeline" title="历代脉络">
+              <span class="rail-ico">脉</span><span class="rail-text">历代脉络</span><span class="rail-badge" id="rail-cnt-tl" hidden></span>
+            </button>
           </div>
-          <form class="path-form" id="welcome-path-form">
-            <input class="path-input" id="welcome-path-input" type="text" placeholder="或直接粘贴本地论文目录路径后回车（支持中文与空格路径）" autocomplete="off" spellcheck="false">
-            <button type="submit" class="btn">打开路径</button>
-          </form>
-          <div id="welcome-recent-wrap" hidden>
-            <hr class="section-sep">
-            <div class="kicker" style="margin-bottom:8px;">最近打开的项目</div>
-            <div class="recent-list" id="welcome-recent-list"></div>
+          <div class="nav-group">
+            <div class="nav-group-label">证据与规范</div>
+            <button type="button" class="rail-item" data-nav-view="research" title="研究与论证">
+              <span class="rail-ico">证</span><span class="rail-text">研究与论证</span>
+            </button>
+            <button type="button" class="rail-item" data-nav-view="venue" title="期刊格式">
+              <span class="rail-ico">刊</span><span class="rail-text">期刊格式</span>
+            </button>
           </div>
-          <div class="readonly-note">仅载入本次启动的本机回环地址（127.0.0.1），切换项目或关闭窗口时自动回收本窗口启动的服务进程。</div>
+          <div class="nav-group">
+            <div class="nav-group-label">项目与资产</div>
+            <button type="button" class="rail-item" data-nav-view="overview" title="项目总览">
+              <span class="rail-ico">览</span><span class="rail-text">项目总览</span>
+            </button>
+            <button type="button" class="rail-item" data-nav-view="files" title="文件与归档">
+              <span class="rail-ico">档</span><span class="rail-text">文件与归档</span>
+            </button>
+          </div>
+          <div class="nav-group">
+            <div class="nav-group-label">Agent 与经验</div>
+            <button type="button" class="rail-item" data-nav-view="learning" title="写作经验">
+              <span class="rail-ico">经</span><span class="rail-text">写作经验</span>
+            </button>
+            <button type="button" class="rail-item" data-nav-view="academic" title="学术工具">
+              <span class="rail-ico">工</span><span class="rail-text">学术工具</span>
+            </button>
+          </div>
         </div>
-      </div>
+        <div class="wb-rail-foot">
+          <button type="button" class="rail-toggle-btn" id="btn-rail-collapse" title="展开或收起左侧导航">
+            <span id="rail-collapse-label">« 收起导航</span>
+          </button>
+        </div>
+      </aside>
 
-      <!-- Scanning panel -->
-      <div class="panel-wrap" id="panel-scanning" hidden>
-        <div class="card">
-          <div class="scan-row">
-            <div class="spinner" aria-hidden="true"></div>
+      <main class="stage">
+        <!-- Active workbench iframe -->
+        <div class="frame-wrap" id="frame-wrap">
+          <iframe id="workbench-frame" title="Scientific Project Viewer 审阅页" src="about:blank"></iframe>
+        </div>
+
+        <!-- Unified Review Inbox Drawer -->
+        <aside class="inbox-drawer" id="inbox-drawer" aria-label="待办收件箱">
+          <div class="drawer-head">
             <div>
-              <div class="kicker">正在启动只读扫描服务</div>
-              <h1 style="margin:2px 0 0;font-size:19px;" id="scan-title">扫描项目中…</h1>
+              <div class="drawer-title">待办收件箱</div>
+              <div style="font-size:11.5px;color:var(--ink-3);" id="inbox-sub">聚合当前项目草稿、未处理批注与待决事项</div>
+            </div>
+            <button type="button" class="icon-btn" id="btn-inbox-close" title="关闭收件箱">✕</button>
+          </div>
+          <div class="drawer-filters" id="inbox-filters">
+            <button type="button" class="chip is-active" data-inbox-filter="all">全部</button>
+            <button type="button" class="chip" data-inbox-filter="draft">草稿</button>
+            <button type="button" class="chip" data-inbox-filter="comment">批注</button>
+            <button type="button" class="chip" data-inbox-filter="stale">待核对</button>
+            <button type="button" class="chip" data-inbox-filter="decision">待决</button>
+          </div>
+          <div class="drawer-list" id="inbox-list"></div>
+        </aside>
+
+        <!-- Idle / Multi-Project Workspace Hub -->
+        <div class="panel-wrap" id="panel-idle">
+          <div class="hub-shell">
+            <div class="hub-hero">
+              <div class="hub-hero-top">
+                <div>
+                  <div class="kicker">Scientific Project Viewer · 科研项目工作台</div>
+                  <h1>多项目审阅工作区</h1>
+                  <p>选择一个本地论文目录进入只读审阅。目标论文目录全程不写入任何文件；阶段标签、未提交草稿与批注均保存在本机外置目录。</p>
+                </div>
+                <div class="actions" style="margin:0;">
+                  <button type="button" class="btn btn-primary btn-lg" id="btn-welcome-pick">＋ 打开论文目录（只读）</button>
+                </div>
+              </div>
+              <form class="path-form" id="welcome-path-form">
+                <input class="path-input" id="welcome-path-input" type="text" placeholder="或直接粘贴本地论文目录路径后回车（支持中文与空格路径）" autocomplete="off" spellcheck="false">
+                <button type="submit" class="btn">打开路径</button>
+              </form>
+              <div class="readonly-note">提示：随时按 <span class="kbd">Ctrl K</span> 搜索章节、图件、视图或切换项目；关闭窗口时自动回收本地扫描进程。</div>
+            </div>
+
+            <div class="hub-section" id="welcome-recent-wrap" hidden>
+              <div class="hub-head">
+                <div>
+                  <div class="kicker">在研项目卡片（点击阶段标签可切换）</div>
+                </div>
+                <div class="filter-chips" id="hub-stage-filters">
+                  <button type="button" class="chip is-active" data-stage-filter="all">全部</button>
+                  <button type="button" class="chip" data-stage-filter="初稿">初稿</button>
+                  <button type="button" class="chip" data-stage-filter="返修中">返修中</button>
+                  <button type="button" class="chip" data-stage-filter="在投">在投</button>
+                  <button type="button" class="chip" data-stage-filter="已归档">已归档</button>
+                </div>
+              </div>
+              <div class="hub-grid" id="welcome-recent-list"></div>
             </div>
           </div>
-          <div class="path-box" id="scan-path"></div>
-          <p id="scan-elapsed">已等待 0 秒。扫描期间可随时取消，不会修改目录中的任何文件。</p>
-          <div class="actions">
-            <button type="button" class="btn btn-danger" id="btn-cancel-scan">取消扫描</button>
-            <button type="button" class="btn" id="btn-scan-pick-other">改选其他目录</button>
-          </div>
         </div>
-      </div>
 
-      <!-- Error / Cancelled panel -->
-      <div class="panel-wrap" id="panel-error" hidden>
-        <div class="card">
-          <div class="kicker" id="err-kicker">无法打开项目</div>
-          <h1 id="err-title">目录无法访问</h1>
-          <p id="err-message"></p>
-          <div class="path-box" id="err-path" hidden></div>
-          <details class="err-details" id="err-details" hidden>
-            <summary>查看技术详情</summary>
-            <pre id="err-detail-text"></pre>
-          </details>
-          <div class="actions">
-            <button type="button" class="btn btn-primary" id="btn-err-pick">重新选择目录</button>
-            <button type="button" class="btn" id="btn-err-retry">重试该目录</button>
-            <button type="button" class="btn" id="btn-err-home">返回首页</button>
-          </div>
-          <div id="err-recent-wrap" hidden>
-            <hr class="section-sep">
-            <div class="kicker" style="margin-bottom:8px;">切换到其他最近项目</div>
-            <div class="recent-list" id="err-recent-list"></div>
+        <!-- Scanning panel -->
+        <div class="panel-wrap" id="panel-scanning" hidden>
+          <div class="card">
+            <div class="scan-row">
+              <div class="spinner" aria-hidden="true"></div>
+              <div>
+                <div class="kicker">正在启动只读扫描服务</div>
+                <h1 style="margin:2px 0 0;font-size:19px;" id="scan-title">扫描项目中…</h1>
+              </div>
+            </div>
+            <div class="path-box" id="scan-path"></div>
+            <p id="scan-elapsed">已等待 0 秒。扫描期间可随时取消，不会修改目录中的任何文件。</p>
+            <div class="actions">
+              <button type="button" class="btn btn-danger" id="btn-cancel-scan">取消扫描</button>
+              <button type="button" class="btn" id="btn-scan-pick-other">改选其他目录</button>
+            </div>
           </div>
         </div>
+
+        <!-- Error / Cancelled panel -->
+        <div class="panel-wrap" id="panel-error" hidden>
+          <div class="card">
+            <div class="kicker" id="err-kicker">无法打开项目</div>
+            <h1 id="err-title">目录无法访问</h1>
+            <p id="err-message"></p>
+            <div class="path-box" id="err-path" hidden></div>
+            <details class="err-details" id="err-details" hidden>
+              <summary>查看技术详情</summary>
+              <pre id="err-detail-text"></pre>
+            </details>
+            <div class="actions">
+              <button type="button" class="btn btn-primary" id="btn-err-pick">重新选择目录</button>
+              <button type="button" class="btn" id="btn-err-retry">重试该目录</button>
+              <button type="button" class="btn" id="btn-err-home">返回首页</button>
+            </div>
+            <div id="err-recent-wrap" hidden>
+              <hr class="section-sep">
+              <div class="kicker" style="margin-bottom:8px;">切换到其他最近项目</div>
+              <div class="recent-list" id="err-recent-list"></div>
+            </div>
+          </div>
+        </div>
+      </main>
+    </div>
+  </div>
+
+  <!-- Ctrl+K Command & Search Palette -->
+  <div class="palette-backdrop" id="palette-backdrop" role="dialog" aria-modal="true" aria-label="全局快速跳转与检索">
+    <div class="palette-modal">
+      <div class="palette-input-row">
+        <input type="text" class="palette-input" id="palette-input" placeholder="输入章节标题、图号、视图名或项目名…" autocomplete="off" spellcheck="false">
+        <span class="kbd">Esc</span>
       </div>
-    </main>
+      <div class="palette-list" id="palette-list"></div>
+      <div class="palette-foot">
+        <span>↑↓ 选择 · Enter 跳转</span>
+        <span id="palette-count"></span>
+      </div>
+    </div>
   </div>
 
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
@@ -536,35 +1076,77 @@
       var loadedLiveUrl = "";
       var loadedOrigin = "";
       var loadedSeq = -1;
+      var pollTimer = null;
       var scanTimer = null;
       var scanStartTs = 0;
-      var pollTimer = null;
+      var toastTimer = null;
       var reqCounter = 0;
       var pendingFrameReqs = new Map();
-      var toastTimer = null;
+
+      var STAGES = ["", "初稿", "返修中", "在投", "已归档"];
+      var hubStageFilter = "all";
+      var inboxFilter = "all";
+      var activeWorkbenchMeta = {
+        activeView: "review",
+        counts: { figures: 0, timeline: 0, comments: 0, pendingComments: 0, drafts: 0, decisions: 0, stale: 0 },
+        sections: [],
+        figures: [],
+        inboxItems: []
+      };
+      var paletteItems = [];
+      var paletteSelectedIdx = 0;
+
+      var VIEW_DEFS = [
+        { view: "review", label: "文稿审阅", group: "审阅与修改", keywords: "正文 修订 对照 批注 review" },
+        { view: "figures", label: "图件演进", group: "审阅与修改", keywords: "图片 图表 框选 对比 figures" },
+        { view: "timeline", label: "历代脉络", group: "审阅与修改", keywords: "历史 版本 对比 待决 timeline" },
+        { view: "research", label: "研究与论证", group: "证据与规范", keywords: "论断 证据 样刊 投稿 检查 research" },
+        { view: "venue", label: "期刊格式", group: "证据与规范", keywords: "投稿指南 规范 核对 venue" },
+        { view: "overview", label: "项目总览", group: "项目与资产", keywords: "摘要 进展 下一步 overview" },
+        { view: "files", label: "文件与归档", group: "项目与资产", keywords: "目录 卫生 孤儿 归档 files" },
+        { view: "learning", label: "写作经验", group: "Agent 与经验", keywords: "要求 偏好 反馈 文风 learning" },
+        { view: "academic", label: "学术工具", group: "Agent 与经验", keywords: "skill 插件 任务 预览 academic" }
+      ];
 
       function $(id) { return document.getElementById(id); }
 
       function showToast(msg) {
-        if (!msg) return;
         var el = $("toast");
         el.textContent = msg;
         el.classList.add("is-open");
-        if (toastTimer) clearTimeout(toastTimer);
+        clearTimeout(toastTimer);
         toastTimer = setTimeout(function () { el.classList.remove("is-open"); }, 3200);
       }
 
       function isLoopbackHttpUrl(raw) {
+        if (!raw) return false;
         try {
           var u = new URL(raw);
-          return u.protocol === "http:" && (u.hostname === "127.0.0.1" || u.hostname === "localhost") && !!u.port;
+          if (u.protocol !== "http:") return false;
+          if (u.username || u.password) return false;
+          var h = u.hostname.toLowerCase();
+          if (h !== "127.0.0.1" && h !== "localhost") return false;
+          return !!u.port;
         } catch (_) {
           return false;
         }
       }
 
-      function postJson(url, body) {
-        return fetch(url, {
+      function stageClass(stage) {
+        if (stage === "初稿") return "is-draft";
+        if (stage === "返修中") return "is-revise";
+        if (stage === "在投") return "is-submit";
+        if (stage === "已归档") return "is-archive";
+        return "";
+      }
+
+      function nextStage(cur) {
+        var idx = STAGES.indexOf(cur || "");
+        return STAGES[(idx + 1) % STAGES.length];
+      }
+
+      function postJson(path, body) {
+        return fetch(path, {
           method: "POST",
           headers: {
             "Content-Type": "application/json",
@@ -602,6 +1184,25 @@
         });
       }
 
+      function navigateFrame(payload) {
+        var frame = $("workbench-frame");
+        if (!frame || !frame.contentWindow || !loadedOrigin || !loadedLiveUrl) return;
+        try {
+          frame.contentWindow.postMessage(Object.assign({ type: "spv-desktop-navigate" }, payload || {}), loadedOrigin);
+        } catch (_) {}
+      }
+
+      function resetWorkbenchMeta() {
+        activeWorkbenchMeta = {
+          activeView: "review",
+          counts: { figures: 0, timeline: 0, comments: 0, pendingComments: 0, drafts: 0, decisions: 0, stale: 0 },
+          sections: [],
+          figures: [],
+          inboxItems: []
+        };
+        syncRailAndInboxUI();
+      }
+
       function flushActiveFrameBeforeLeave() {
         if (!loadedLiveUrl) return Promise.resolve();
         return sendFrameRequest("spv-desktop-flush", 1500).then(function () {
@@ -619,11 +1220,105 @@
         loadedSeq = -1;
         pendingFrameReqs.forEach(function (fn) { fn({ ok: false, aborted: true }); });
         pendingFrameReqs.clear();
+        closeInboxDrawer();
+        resetWorkbenchMeta();
       }
 
       function closeRecentPopover() {
         $("recent-popover").classList.remove("is-open");
         $("btn-recent-toggle").setAttribute("aria-expanded", "false");
+      }
+
+      function closeInboxDrawer() {
+        $("inbox-drawer").classList.remove("is-open");
+        $("btn-inbox").classList.remove("is-active");
+      }
+
+      function toggleInboxDrawer() {
+        var isOpen = $("inbox-drawer").classList.contains("is-open");
+        if (isOpen) {
+          closeInboxDrawer();
+        } else {
+          closeRecentPopover();
+          renderInboxDrawer();
+          $("inbox-drawer").classList.add("is-open");
+          $("btn-inbox").classList.add("is-active");
+        }
+      }
+
+      function syncRailAndInboxUI() {
+        var view = activeWorkbenchMeta.activeView || "review";
+        document.querySelectorAll("[data-nav-view]").forEach(function (btn) {
+          btn.classList.toggle("is-active", btn.getAttribute("data-nav-view") === view);
+        });
+        var c = activeWorkbenchMeta.counts || {};
+        var figEl = $("rail-cnt-fig");
+        figEl.textContent = c.figures ? String(c.figures) : "";
+        figEl.hidden = !c.figures;
+        var tlEl = $("rail-cnt-tl");
+        tlEl.textContent = c.timeline ? String(c.timeline) : "";
+        tlEl.hidden = !c.timeline;
+
+        var totalInbox = (activeWorkbenchMeta.inboxItems || []).length;
+        var badge = $("inbox-badge");
+        badge.textContent = String(totalInbox);
+        badge.className = "pill-count" + (c.stale ? " is-warn" : (totalInbox ? " is-alert" : ""));
+
+        if ($("inbox-drawer").classList.contains("is-open")) {
+          renderInboxDrawer();
+        }
+      }
+
+      function renderInboxDrawer() {
+        var listEl = $("inbox-list");
+        var items = (activeWorkbenchMeta.inboxItems || []).filter(function (it) {
+          if (inboxFilter === "all") return true;
+          return it.kind === inboxFilter;
+        });
+        listEl.innerHTML = "";
+        if (!items.length) {
+          var empty = document.createElement("div");
+          empty.style.cssText = "padding:22px 10px;color:#768896;font-size:12.5px;text-align:center;";
+          empty.textContent = inboxFilter === "all"
+            ? "当前项目暂无待处理草稿、未执行批注或待决事项。"
+            : "当前筛选下没有条目。";
+          listEl.appendChild(empty);
+          return;
+        }
+        var kindLabels = { draft: "未提交草稿", comment: "待处理批注", stale: "位置待核对", decision: "待决事项" };
+        items.forEach(function (it) {
+          var btn = document.createElement("button");
+          btn.type = "button";
+          btn.className = "inbox-item";
+          btn.addEventListener("click", function () {
+            closeInboxDrawer();
+            navigateFrame({
+              view: it.view || "review",
+              sectionId: it.sectionId || "",
+              figLabel: it.figLabel || "",
+              openDrafts: it.kind === "draft" && !it.sectionId && !it.figLabel
+            });
+          });
+          var head = document.createElement("div");
+          head.className = "inbox-item-head";
+          var title = document.createElement("span");
+          title.className = "inbox-title";
+          title.textContent = it.title || "待处理项";
+          var kind = document.createElement("span");
+          kind.className = "inbox-kind is-" + (it.kind || "comment");
+          kind.textContent = kindLabels[it.kind] || it.kind;
+          head.appendChild(title);
+          head.appendChild(kind);
+          btn.appendChild(head);
+
+          if (it.preview) {
+            var prev = document.createElement("div");
+            prev.className = "inbox-preview";
+            prev.textContent = it.preview;
+            btn.appendChild(prev);
+          }
+          listEl.appendChild(btn);
+        });
       }
 
       function renderRecentInto(container, recent, allowRemove) {
@@ -654,6 +1349,12 @@
           nameEl.textContent = item.name || item.path;
           top.appendChild(nameEl);
 
+          if (item.stage) {
+            var stEl = document.createElement("span");
+            stEl.className = "stage-tag " + stageClass(item.stage);
+            stEl.textContent = item.stage;
+            top.appendChild(stEl);
+          }
           if (item.parent_hint) {
             var pBadge = document.createElement("span");
             pBadge.className = "parent-badge";
@@ -668,10 +1369,14 @@
           }
           main.appendChild(top);
 
-          if (item.active_manuscript) {
+          var metaBits = [];
+          if (item.active_manuscript) metaBits.push("当前稿：" + item.active_manuscript);
+          if (typeof item.comment_count === "number") metaBits.push("批注 " + item.comment_count);
+          if (typeof item.draft_count === "number" && item.draft_count > 0) metaBits.push("草稿 " + item.draft_count);
+          if (metaBits.length) {
             var meta = document.createElement("div");
             meta.className = "recent-meta";
-            meta.textContent = "当前稿：" + item.active_manuscript;
+            meta.textContent = metaBits.join(" · ");
             main.appendChild(meta);
           }
 
@@ -697,9 +1402,270 @@
             });
             row.appendChild(rm);
           }
-
           container.appendChild(row);
         });
+      }
+
+      function renderWorkspaceHubCards(recent) {
+        var grid = $("welcome-recent-list");
+        grid.innerHTML = "";
+        var filtered = (recent || []).filter(function (item) {
+          if (hubStageFilter === "all") return true;
+          return (item.stage || "") === hubStageFilter;
+        });
+        if (!filtered.length) {
+          var empty = document.createElement("div");
+          empty.style.cssText = "padding:14px 4px;color:#768896;font-size:12.5px;";
+          empty.textContent = "当前阶段筛选下暂无项目。";
+          grid.appendChild(empty);
+          return;
+        }
+        filtered.forEach(function (item) {
+          var card = document.createElement("div");
+          card.className = "proj-card";
+
+          var head = document.createElement("div");
+          head.className = "proj-card-head";
+          var titleBtn = document.createElement("button");
+          titleBtn.type = "button";
+          titleBtn.className = "proj-card-title";
+          titleBtn.textContent = item.name || item.path;
+          titleBtn.addEventListener("click", function () { openPath(item.path); });
+          head.appendChild(titleBtn);
+
+          var rm = document.createElement("button");
+          rm.type = "button";
+          rm.className = "icon-btn";
+          rm.title = "从工作区卡片移除（不删除磁盘文件）";
+          rm.textContent = "✕";
+          rm.addEventListener("click", function () {
+            postJson("/api/desktop/recent/remove", { path: item.path })
+              .then(applyState)
+              .catch(function () { showToast("移除失败，请重试"); });
+          });
+          head.appendChild(rm);
+          card.appendChild(head);
+
+          var tags = document.createElement("div");
+          tags.className = "proj-card-tags";
+          var stageBtn = document.createElement("button");
+          stageBtn.type = "button";
+          stageBtn.className = "stage-tag " + stageClass(item.stage || "");
+          stageBtn.title = "点击切换阶段标签（仅保存在本机工作台配置）";
+          stageBtn.textContent = item.stage || "＋ 标记阶段";
+          stageBtn.addEventListener("click", function () {
+            postJson("/api/desktop/recent/stage", { path: item.path, stage: nextStage(item.stage || "") })
+              .then(applyState)
+              .catch(function () { showToast("阶段更新失败"); });
+          });
+          tags.appendChild(stageBtn);
+
+          if (item.parent_hint) {
+            var pBadge = document.createElement("span");
+            pBadge.className = "parent-badge";
+            pBadge.textContent = item.parent_hint;
+            tags.appendChild(pBadge);
+          }
+          if (!item.exists) {
+            var miss = document.createElement("span");
+            miss.className = "missing-tag";
+            miss.textContent = "目录缺失";
+            tags.appendChild(miss);
+          }
+          card.appendChild(tags);
+
+          var metrics = document.createElement("div");
+          metrics.className = "proj-card-metrics";
+          if (item.active_manuscript) {
+            var m1 = document.createElement("span");
+            m1.className = "metric-chip";
+            m1.textContent = "当前稿 " + item.active_manuscript;
+            metrics.appendChild(m1);
+          }
+          if (typeof item.comment_count === "number") {
+            var m2 = document.createElement("span");
+            m2.className = "metric-chip";
+            m2.textContent = "批注 " + item.comment_count;
+            metrics.appendChild(m2);
+          }
+          if (typeof item.draft_count === "number" && item.draft_count > 0) {
+            var m3 = document.createElement("span");
+            m3.className = "metric-chip";
+            m3.style.cssText = "background:var(--warn-bg);color:var(--warn-ink);border-color:#ebd09e;";
+            m3.textContent = "未提交草稿 " + item.draft_count;
+            metrics.appendChild(m3);
+          }
+          if (metrics.childNodes.length) card.appendChild(metrics);
+
+          var pathEl = document.createElement("div");
+          pathEl.className = "recent-path";
+          pathEl.textContent = item.path;
+          pathEl.title = item.path;
+          card.appendChild(pathEl);
+
+          var foot = document.createElement("div");
+          foot.className = "proj-card-foot";
+          var ts = document.createElement("span");
+          ts.style.cssText = "font-size:11.5px;color:var(--ink-3);";
+          ts.textContent = item.last_opened_at ? ("上次打开 " + String(item.last_opened_at).slice(0, 16).replace("T", " ")) : "";
+          var openBtn = document.createElement("button");
+          openBtn.type = "button";
+          openBtn.className = "btn";
+          openBtn.textContent = "进入工作台";
+          openBtn.addEventListener("click", function () { openPath(item.path); });
+          foot.appendChild(ts);
+          foot.appendChild(openBtn);
+          card.appendChild(foot);
+
+          grid.appendChild(card);
+        });
+      }
+
+      /* Ctrl+K Command Palette */
+      function buildPaletteCandidates() {
+        var s = currentState.session || {};
+        var isReady = s.status === "ready";
+        var out = [];
+
+        if (isReady) {
+          VIEW_DEFS.forEach(function (v) {
+            out.push({
+              title: v.label,
+              sub: "视图分组 · " + v.group,
+              cat: "视图",
+              search: (v.label + " " + v.group + " " + v.keywords).toLowerCase(),
+              run: function () { navigateFrame({ view: v.view }); }
+            });
+          });
+          (activeWorkbenchMeta.sections || []).forEach(function (sec) {
+            out.push({
+              title: sec.heading || sec.id,
+              sub: sec.hasChanges ? "当前稿章节 · 本轮有改动" : "当前稿章节",
+              cat: "章节",
+              search: ("章节 " + (sec.heading || "") + " " + (sec.id || "")).toLowerCase(),
+              run: function () { navigateFrame({ view: "review", sectionId: sec.id }); }
+            });
+          });
+          (activeWorkbenchMeta.figures || []).forEach(function (fig) {
+            out.push({
+              title: fig.label + (fig.caption ? " · " + fig.caption : ""),
+              sub: fig.relPath || "图件演进",
+              cat: "图件",
+              search: ("图件 figure " + fig.label + " " + fig.caption + " " + fig.relPath).toLowerCase(),
+              run: function () { navigateFrame({ view: "figures", figLabel: fig.label }); }
+            });
+          });
+        }
+
+        (currentState.recent || []).forEach(function (item) {
+          out.push({
+            title: item.name || item.path,
+            sub: (item.stage ? "[" + item.stage + "] " : "") + item.path,
+            cat: item.is_active ? "当前项目" : "切换项目",
+            search: ("项目 切换 " + (item.name || "") + " " + (item.stage || "") + " " + (item.path || "")).toLowerCase(),
+            run: function () { openPath(item.path); }
+          });
+        });
+
+        out.push({
+          title: "打开新的本地论文目录…",
+          sub: "只读选择文件夹",
+          cat: "操作",
+          search: "打开 目录 文件夹 open pick",
+          run: pickFolderAndOpen
+        });
+        if (isReady) {
+          out.push({
+            title: "重新扫描当前项目",
+            sub: "刷新稿件差异、图件与台账",
+            cat: "操作",
+            search: "重新扫描 刷新 rescan reload",
+            run: rescanCurrent
+          });
+          out.push({
+            title: "打开待办收件箱",
+            sub: "查看草稿、待处理批注与待决事项",
+            cat: "操作",
+            search: "收件箱 批注 草稿 待办 inbox",
+            run: toggleInboxDrawer
+          });
+          out.push({
+            title: "返回多项目工作区首页",
+            sub: "查看全部项目卡片与阶段标签",
+            cat: "操作",
+            search: "首页 多项目 切换 home hub",
+            run: closeProject
+          });
+        }
+        return out;
+      }
+
+      function renderPaletteList() {
+        var q = ($("palette-input").value || "").trim().toLowerCase();
+        var tokens = q ? q.split(/\s+/) : [];
+        var all = buildPaletteCandidates();
+        paletteItems = all.filter(function (it) {
+          if (!tokens.length) return true;
+          return tokens.every(function (tk) { return it.search.indexOf(tk) >= 0; });
+        }).slice(0, 40);
+        if (paletteSelectedIdx >= paletteItems.length) paletteSelectedIdx = 0;
+
+        var list = $("palette-list");
+        list.innerHTML = "";
+        $("palette-count").textContent = paletteItems.length + " 项结果";
+        if (!paletteItems.length) {
+          var empty = document.createElement("div");
+          empty.style.cssText = "padding:18px;text-align:center;color:#768896;font-size:12.5px;";
+          empty.textContent = "没有匹配项，换个关键词试试。";
+          list.appendChild(empty);
+          return;
+        }
+        paletteItems.forEach(function (it, idx) {
+          var btn = document.createElement("button");
+          btn.type = "button";
+          btn.className = "palette-row" + (idx === paletteSelectedIdx ? " is-selected" : "");
+          btn.addEventListener("mouseenter", function () {
+            paletteSelectedIdx = idx;
+            document.querySelectorAll(".palette-row").forEach(function (el, i) {
+              el.classList.toggle("is-selected", i === idx);
+            });
+          });
+          btn.addEventListener("click", function () {
+            closePalette();
+            it.run();
+          });
+          var main = document.createElement("div");
+          main.className = "palette-row-main";
+          var t = document.createElement("div");
+          t.className = "palette-row-title";
+          t.textContent = it.title;
+          var sub = document.createElement("div");
+          sub.className = "palette-row-sub";
+          sub.textContent = it.sub;
+          main.appendChild(t);
+          main.appendChild(sub);
+
+          var cat = document.createElement("span");
+          cat.className = "palette-row-cat";
+          cat.textContent = it.cat;
+
+          btn.appendChild(main);
+          btn.appendChild(cat);
+          list.appendChild(btn);
+        });
+      }
+
+      function openPalette() {
+        closeRecentPopover();
+        $("palette-backdrop").classList.add("is-open");
+        $("palette-input").value = "";
+        paletteSelectedIdx = 0;
+        renderPaletteList();
+        window.requestAnimationFrame(function () { $("palette-input").focus(); });
+      }
+
+      function closePalette() {
+        $("palette-backdrop").classList.remove("is-open");
       }
 
       function updateScanElapsed() {
@@ -712,9 +1678,7 @@
         pollTimer = setInterval(function () {
           fetch("/api/desktop/state", { cache: "no-store" })
             .then(function (r) { return r.ok ? r.json() : null; })
-            .then(function (st) {
-              if (st) applyState(st);
-            })
+            .then(function (st) { if (st) applyState(st); })
             .catch(function () {});
         }, 250);
       }
@@ -728,7 +1692,6 @@
 
       function applyState(nextState) {
         if (!nextState || !nextState.session) return;
-        // Ignore stale out-of-order responses from earlier switches
         var prevSeq = (currentState && currentState.session && currentState.session.switch_seq) || 0;
         var nextSeq = nextState.session.switch_seq || 0;
         if (nextSeq < prevSeq) return;
@@ -737,7 +1700,6 @@
         var s = nextState.session;
         var recent = nextState.recent || [];
 
-        // Top bar project & active manuscript display
         $("bar-project-name").textContent = s.name || "选择论文项目";
         if (s.parent_hint && (s.duplicate_name || s.status === "ready" || s.status === "scanning")) {
           $("bar-parent-hint").textContent = s.parent_hint;
@@ -770,19 +1732,19 @@
 
         $("btn-rescan").disabled = !(s.status === "ready" || (s.status === "error" && !!s.root_path));
         $("btn-close-project").disabled = (s.status === "idle");
+        $("btn-inbox").disabled = (s.status !== "ready");
+        $("workbench-rail").hidden = (s.status !== "ready");
 
         document.title = s.name
           ? (s.name + " · Scientific Project Viewer")
           : "Scientific Project Viewer · 科研项目审阅与协作工作台";
 
-        // Recent lists
         renderRecentInto($("popover-recent-list"), recent, true);
         $("welcome-recent-wrap").hidden = recent.length === 0;
-        renderRecentInto($("welcome-recent-list"), recent, true);
+        renderWorkspaceHubCards(recent);
         $("err-recent-wrap").hidden = recent.length === 0;
         renderRecentInto($("err-recent-list"), recent, false);
 
-        // Toggle main panels
         $("panel-idle").hidden = (s.status !== "idle");
         $("panel-scanning").hidden = (s.status !== "scanning");
         $("panel-error").hidden = !(s.status === "error" || s.status === "cancelled");
@@ -891,7 +1853,6 @@
                 }).then(applyState).catch(function () {});
               }
             } else {
-              // Fall back to server-side full rescan (e.g. if directory was deleted or child exited)
               flushActiveFrameBeforeLeave().then(function () {
                 return postJson("/api/desktop/rescan", {});
               }).then(applyState).catch(function () { showToast("重新扫描失败"); });
@@ -906,6 +1867,7 @@
 
       function closeProject() {
         closeRecentPopover();
+        closeInboxDrawer();
         flushActiveFrameBeforeLeave().then(function () {
           return postJson("/api/desktop/close_project", {});
         }).then(applyState).catch(function () {
@@ -927,10 +1889,22 @@
           cb(data);
           return;
         }
+        if (data.type === "spv-desktop-open-palette") {
+          openPalette();
+          return;
+        }
         if (data.type === "spv-workbench-ready") {
           var s = currentState.session || {};
           if (s.status !== "ready") return;
           if (data.projectId && s.project_id && data.projectId !== s.project_id) return;
+          activeWorkbenchMeta = {
+            activeView: data.activeView || activeWorkbenchMeta.activeView || "review",
+            counts: data.counts || activeWorkbenchMeta.counts,
+            sections: Array.isArray(data.sections) ? data.sections : activeWorkbenchMeta.sections,
+            figures: Array.isArray(data.figures) ? data.figures : activeWorkbenchMeta.figures,
+            inboxItems: Array.isArray(data.inboxItems) ? data.inboxItems : activeWorkbenchMeta.inboxItems
+          };
+          syncRailAndInboxUI();
           postJson("/api/desktop/meta", {
             project_id: data.projectId || s.project_id,
             active_manuscript: data.activeManuscript || "",
@@ -941,7 +1915,89 @@
         }
       });
 
-      // UI wiring
+      // Left rail collapse preference
+      function setRailCollapsed(collapsed) {
+        $("workbench-rail").classList.toggle("is-collapsed", !!collapsed);
+        $("rail-collapse-label").textContent = collapsed ? "»" : "« 收起导航";
+        try { localStorage.setItem("spv.desktop.railCollapsed", collapsed ? "1" : "0"); } catch (_) {}
+      }
+      try {
+        if (localStorage.getItem("spv.desktop.railCollapsed") === "1") setRailCollapsed(true);
+      } catch (_) {}
+
+      $("btn-rail-collapse").addEventListener("click", function () {
+        setRailCollapsed(!$("workbench-rail").classList.contains("is-collapsed"));
+      });
+
+      document.querySelectorAll("[data-nav-view]").forEach(function (btn) {
+        btn.addEventListener("click", function () {
+          var targetView = btn.getAttribute("data-nav-view");
+          activeWorkbenchMeta.activeView = targetView;
+          syncRailAndInboxUI();
+          navigateFrame({ view: targetView });
+        });
+      });
+
+      // Hub stage filter chips
+      document.querySelectorAll("[data-stage-filter]").forEach(function (chip) {
+        chip.addEventListener("click", function () {
+          hubStageFilter = chip.getAttribute("data-stage-filter") || "all";
+          document.querySelectorAll("[data-stage-filter]").forEach(function (c) {
+            c.classList.toggle("is-active", c === chip);
+          });
+          renderWorkspaceHubCards(currentState.recent || []);
+        });
+      });
+
+      // Inbox drawer wiring
+      $("btn-inbox").addEventListener("click", toggleInboxDrawer);
+      $("btn-inbox-close").addEventListener("click", closeInboxDrawer);
+      document.querySelectorAll("[data-inbox-filter]").forEach(function (chip) {
+        chip.addEventListener("click", function () {
+          inboxFilter = chip.getAttribute("data-inbox-filter") || "all";
+          document.querySelectorAll("[data-inbox-filter]").forEach(function (c) {
+            c.classList.toggle("is-active", c === chip);
+          });
+          renderInboxDrawer();
+        });
+      });
+
+      // Palette wiring
+      $("btn-palette").addEventListener("click", openPalette);
+      $("palette-backdrop").addEventListener("click", function (ev) {
+        if (ev.target === $("palette-backdrop")) closePalette();
+      });
+      $("palette-input").addEventListener("input", function () {
+        paletteSelectedIdx = 0;
+        renderPaletteList();
+      });
+      $("palette-input").addEventListener("keydown", function (ev) {
+        if (ev.key === "ArrowDown") {
+          ev.preventDefault();
+          if (paletteItems.length) {
+            paletteSelectedIdx = (paletteSelectedIdx + 1) % paletteItems.length;
+            renderPaletteList();
+          }
+        } else if (ev.key === "ArrowUp") {
+          ev.preventDefault();
+          if (paletteItems.length) {
+            paletteSelectedIdx = (paletteSelectedIdx - 1 + paletteItems.length) % paletteItems.length;
+            renderPaletteList();
+          }
+        } else if (ev.key === "Enter") {
+          ev.preventDefault();
+          if (paletteItems[paletteSelectedIdx]) {
+            var fn = paletteItems[paletteSelectedIdx].run;
+            closePalette();
+            fn();
+          }
+        } else if (ev.key === "Escape") {
+          ev.preventDefault();
+          closePalette();
+        }
+      });
+
+      // Core buttons
       $("btn-open-dir").addEventListener("click", pickFolderAndOpen);
       $("btn-welcome-pick").addEventListener("click", pickFolderAndOpen);
       $("btn-pop-pick").addEventListener("click", pickFolderAndOpen);
@@ -969,6 +2025,7 @@
         var pop = $("recent-popover");
         var willOpen = !pop.classList.contains("is-open");
         if (willOpen) {
+          closeInboxDrawer();
           fetch("/api/desktop/state", { cache: "no-store" })
             .then(function (r) { return r.ok ? r.json() : null; })
             .then(function (st) { if (st) applyState(st); })
@@ -986,7 +2043,17 @@
       });
 
       document.addEventListener("keydown", function (ev) {
-        if (ev.key === "Escape") closeRecentPopover();
+        if ((ev.ctrlKey || ev.metaKey) && !ev.altKey && String(ev.key || "").toLowerCase() === "k") {
+          ev.preventDefault();
+          if ($("palette-backdrop").classList.contains("is-open")) closePalette();
+          else openPalette();
+          return;
+        }
+        if (ev.key === "Escape") {
+          if ($("palette-backdrop").classList.contains("is-open")) closePalette();
+          else if ($("inbox-drawer").classList.contains("is-open")) closeInboxDrawer();
+          else closeRecentPopover();
+        }
       });
 
       // Flush drafts cleanly when the desktop window is closing

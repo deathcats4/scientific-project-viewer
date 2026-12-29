@@ -30,6 +30,7 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 DEFAULT_SCAN_SCRIPT = REPO_ROOT / "scripts" / "scan_project.py"
 MAX_RECENT_PROJECTS = 12
 DEFAULT_STARTUP_TIMEOUT_SEC = 45.0
+VALID_PROJECT_STAGES = ("", "初稿", "返修中", "在投", "已归档")
 
 
 def default_desktop_state_dir() -> Path:
@@ -178,6 +179,11 @@ class DesktopProjectManager:
                 continue
             seen.add(key)
             p = Path(path_str)
+            stage = str(entry.get("stage") or "").strip()
+            if stage not in VALID_PROJECT_STAGES:
+                stage = ""
+            cc = entry.get("comment_count")
+            dc = entry.get("draft_count")
             cleaned.append(
                 {
                     "path": path_str,
@@ -186,6 +192,9 @@ class DesktopProjectManager:
                     "last_opened_at": str(entry.get("last_opened_at") or ""),
                     "active_manuscript": str(entry.get("active_manuscript") or ""),
                     "active_version": str(entry.get("active_version") or ""),
+                    "stage": stage,
+                    "comment_count": cc if isinstance(cc, int) and cc >= 0 else None,
+                    "draft_count": dc if isinstance(dc, int) and dc >= 0 else None,
                 }
             )
             if len(cleaned) >= MAX_RECENT_PROJECTS:
@@ -221,6 +230,9 @@ class DesktopProjectManager:
         key = _norm_path_key(resolved)
         prev_ms = active_manuscript
         prev_ver = active_version
+        prev_stage = ""
+        prev_cc: int | None = None
+        prev_dc: int | None = None
         kept: list[dict[str, Any]] = []
         for item in self._recent:
             if _norm_path_key(item.get("path", "")) == key:
@@ -228,6 +240,11 @@ class DesktopProjectManager:
                     prev_ms = str(item.get("active_manuscript") or "")
                 if not prev_ver:
                     prev_ver = str(item.get("active_version") or "")
+                prev_stage = str(item.get("stage") or "")
+                if isinstance(item.get("comment_count"), int):
+                    prev_cc = item["comment_count"]
+                if isinstance(item.get("draft_count"), int):
+                    prev_dc = item["draft_count"]
                 continue
             kept.append(item)
         entry = {
@@ -237,6 +254,9 @@ class DesktopProjectManager:
             "last_opened_at": _now_iso(),
             "active_manuscript": prev_ms,
             "active_version": prev_ver,
+            "stage": prev_stage if prev_stage in VALID_PROJECT_STAGES else "",
+            "comment_count": prev_cc,
+            "draft_count": prev_dc,
         }
         self._recent = [entry] + kept[: MAX_RECENT_PROJECTS - 1]
         self._save_recent_unlocked()
@@ -260,6 +280,23 @@ class DesktopProjectManager:
         with self._lock:
             self._recent = [item for item in self._recent if _norm_path_key(item.get("path", "")) != key]
             self._save_recent_unlocked()
+        return self.list_recent()
+
+    def set_recent_stage(self, raw_path: str, stage: str) -> list[dict[str, Any]]:
+        clean_stage = str(stage or "").strip()
+        if clean_stage not in VALID_PROJECT_STAGES:
+            clean_stage = ""
+        key = _norm_path_key(raw_path)
+        with self._lock:
+            changed = False
+            for item in self._recent:
+                if _norm_path_key(item.get("path", "")) == key:
+                    if item.get("stage", "") != clean_stage:
+                        item["stage"] = clean_stage
+                        changed = True
+                    break
+            if changed:
+                self._save_recent_unlocked()
         return self.list_recent()
 
     # ------------------------------------------------------------------
@@ -389,6 +426,12 @@ class DesktopProjectManager:
                             changed = True
                         if active_version and item.get("active_version") != self._session["active_version"]:
                             item["active_version"] = self._session["active_version"]
+                            changed = True
+                        if isinstance(comment_count, int) and comment_count >= 0 and item.get("comment_count") != comment_count:
+                            item["comment_count"] = comment_count
+                            changed = True
+                        if isinstance(draft_count, int) and draft_count >= 0 and item.get("draft_count") != draft_count:
+                            item["draft_count"] = draft_count
                             changed = True
                         break
                 if changed:
