@@ -54,7 +54,7 @@ if (LIVE && !DATA.share_mode) openResearch = (function () {
   document.head.append(css);
   const tabs={claims:"论断与证据",basis:"写作依据",profile:"参考文献学习",checks:"写作检查",submit:"投稿准备",log:"研究历程",feedback:"反馈变化"};
   const chinese={Abstract:"摘要",Introduction:"引言",Methods:"方法",Results:"结果",Discussion:"讨论",Conclusions:"结论"};
-  const names={personal:"跨项目沿用",project:"本项目采用",candidate:"待确认",retired:"已停用"};
+  const names={personal:"跨项目沿用",project:"本项目采用",candidate:"待确认",retired:"已停用",learned:"自动沿用",observed:"文风参考"};
   let tab="claims", db, lib, generation=0, pending="", selected={}, renderers=[], actions=[];
   const text=v=>esc(String(v??""));
   const brief=s=>'<p class="rx-muted">'+text(s)+'</p>';

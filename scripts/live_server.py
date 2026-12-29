@@ -798,6 +798,9 @@ def create_live_server(state: LiveWorkbenchState, port: int = 0) -> http.server.
             if path == "/api/learning" and isinstance(body, dict):
                 try:
                     library = Library(state.root)
+                    if "adaptive" in body:
+                        self._send_json(200, library.set_adaptive(body["adaptive"]))
+                        return
                     if "capture" in body:
                         self._send_json(200, library.set_capture(body["capture"]))
                         return

@@ -7,7 +7,7 @@ if (LIVE && !DATA.share_mode) openLearning = (function () {
   area.id = "view-learning";
   area.className = "view-pane";
   document.getElementById("view-files").after(area);
-  const labels = {candidate:"待确认", project:"本项目采用", personal:"跨项目沿用", retired:"已停用"};
+  const labels = {candidate:"待确认", learned:"自动沿用", observed:"文风参考", project:"本项目采用", personal:"跨项目沿用", retired:"已停用"};
   const kinds = ["格式","文风","文字表达","论证","图件","表格","引文","其他"];
   const options = values => values.map(v => '<option>'+esc(v)+'</option>').join("");
   const localDate = t => t ? new Date(t).toLocaleDateString("zh-CN") : "";
@@ -43,7 +43,8 @@ if (LIVE && !DATA.share_mode) openLearning = (function () {
     ".lr-card p{margin:10px 0;white-space:pre-wrap}.lr-card details{border-top:1px solid var(--line);margin-top:14px;padding-top:10px;font-size:13px}",
     ".lr-card summary{cursor:pointer;color:var(--accent)}.lr-card ol{border-left:2px solid var(--line);padding-left:22px}",
     ".lr-tag{font-size:12px;padding:2px 8px;border-radius:4px;background:var(--accent-soft);color:var(--accent)}",
-    ".lr-tag.candidate{color:var(--amber);background:var(--amber-bg)}.lr-tag.personal{background:var(--ins-bg);color:var(--ins-ink)}",
+    ".lr-tag.candidate,.lr-tag.observed{color:var(--amber);background:var(--amber-bg)}.lr-tag.personal,.lr-tag.learned{background:var(--ins-bg);color:var(--ins-ink)}",
+    ".lr-memory{padding:14px 18px;background:white;border:1px solid var(--line);border-radius:7px;margin:14px 0}.lr-memory label{font-weight:600}.lr-memory p{margin:6px 0 0}.lr-memory input{accent-color:var(--accent)}",
     ".lr-tag.retired{background:var(--bg-subtle);color:var(--ink-3)}.lr-track{height:5px;background:var(--bg-subtle);margin-top:6px}",
     ".lr-track div{height:100%;background:#487c89}.lr-item{padding:10px 0 5px;border-top:1px solid var(--line);margin-top:10px;font-size:13px}",
     ".lr-wrap select,.lr-wrap input,#lr-edit textarea,#lr-edit select{font:inherit;border:1px solid var(--line-strong);border-radius:5px;background:white;padding:6px 10px}",
@@ -55,9 +56,12 @@ if (LIVE && !DATA.share_mode) openLearning = (function () {
   ].join("\n");
   document.head.append(css);
   area.innerHTML = '<div class="lr-wrap"><div class="lr-flex lr-between"><div><h2>写作经验</h2>'+
-    '<p class="lr-sub">个人偏好按确认范围沿用。期刊格式按本项目的文件和稿件版本核对。</p></div>'+
+    '<p class="lr-sub">在这里查看写作时可用的要求，随时调整或停用。</p></div>'+
     '<div class="lr-flex"><button class="btn-ghost" data-study="profile">参考文献学习</button><button class="btn-ghost" data-study="feedback">反馈变化</button><button class="btn-ghost" id="lr-reload">刷新</button><button class="btn-primary" id="lr-add">＋ 整理聊天要求</button></div></div>'+
-    '<label class="lr-flex lr-sub"><input type="checkbox" id="lr-capture" disabled>允许配套写作 Skill 将本项目聊天中的明确纠正整理为待确认建议，不读取聊天历史</label>'+
+    '<div class="lr-memory" id="lr-memory"><div class="lr-flex lr-between"><div class="lr-flex">'+
+    '<label><input type="checkbox" id="lr-capture" disabled> 让写作 Skill 整理本项目反馈</label>'+
+    '<label><input type="checkbox" id="lr-adaptive" disabled> 自动沿用</label></div><strong id="lr-count"></strong></div>'+
+    '<p class="lr-sub" id="lr-description"></p></div>'+
     '<div class="lr-bar lr-flex" id="lr-tabs"></div><div class="lr-flex"><input id="lr-search" type="search" placeholder="查找规则或来源" aria-label="查找规则或来源">'+
     '<select id="lr-kind" aria-label="经验分类">'+options(["全部分类"].concat(kinds))+'</select>'+
     '<select id="lr-status" aria-label="采用范围">'+options(["全部状态"].concat(Object.values(labels)))+'</select><small id="lr-hint" role="status"></small></div>'+
@@ -311,13 +315,21 @@ if (LIVE && !DATA.share_mode) openLearning = (function () {
     el("cat").value = row.category || classify(row.rule);
     el("text").value = row.rule;
     el("context").value = row.context || "";
-    el("mode").value = row.status || "candidate";
+    el("mode").value = row.status==="learned" ? "project" : row.status || "candidate";
     el("error").textContent = "";
     edit.showModal();
   }
   function render() {
     el("capture").checked=!!data.capture;
     el("capture").disabled=false;
+    el("adaptive").disabled=false;
+    el("adaptive").checked=!!data.adaptive;
+    const count=states=>data.cards.filter(c=>states.includes(c.status)).length;
+    el("count").textContent=count(["project","personal","learned"])+" 条生效要求　·　"+count(["observed"])+" 条文风参考";
+    el("description").textContent=(data.adaptive?
+      "明确纠正直接用于本项目。审阅后保留的表达只作写法参考，不据此认定科学结论。":
+      data.capture?"新反馈只记为待确认建议。":"已暂停新增反馈。")+
+      " 已有要求可单独调整或停用。不会后台读取聊天。";
     const tabs = ["我的要求","从批注整理","版面依据","样刊统计"];
     if(data.venueFormat?.comparison) tabs.push("稿件对照");
     else if(mode===4) mode=0;
@@ -327,7 +339,7 @@ if (LIVE && !DATA.share_mode) openLearning = (function () {
     const match = v=>String(v).toLowerCase().includes(el("search").value.trim().toLowerCase());
     if(state.view==="learning") clearPreview();
     venue.hidden=mode!==4;
-    el("capture").parentElement.hidden=el("add").hidden=el("list").hidden=mode===4;
+    el("memory").hidden=el("add").hidden=el("list").hidden=mode===4;
     el("search").placeholder=mode===4?"查找表注、图号、摘要等":"查找规则或来源";
     if(mode===4) return renderVenue(match);
     let html = [], hint = "";
@@ -382,16 +394,19 @@ if (LIVE && !DATA.share_mode) openLearning = (function () {
     } catch (_) { el("hint").textContent = "未能读取本机经验库，请刷新重试。"; }
   }
   el("reload").onclick = load;
-  el("capture").onchange = async e=>{
+  el("capture").onchange = el("adaptive").onchange = async e=>{
     const input=e.target;
-    input.disabled=true;
+    const key=input===el("adaptive")?"adaptive":"capture";
+    el("adaptive").disabled=el("capture").disabled=true;
     try {
       const r=await fetch("/api/learning",{method:"POST",headers:{"Content-Type":"application/json","X-SPV-Token":LIVE.csrf_token},
-        body:JSON.stringify({capture:input.checked})});
+        body:JSON.stringify({[key]:input.checked})});
       if (!r.ok) throw Error();
-      data.capture=(await r.json()).capture;
-    } catch (_) { input.checked=!!data.capture; el("hint").textContent="设置未保存，请重试。"; }
-    finally { input.disabled=false; }
+      Object.assign(data,await r.json());
+      if (!data.capture) data.adaptive=false;
+      render();
+    } catch (_) { input.checked=!!data[key]; el("hint").textContent="设置未保存，请重试。"; }
+    finally { el("adaptive").disabled=el("capture").disabled=false; }
   };
   el("add").onclick = ()=>show({source:"手动整理 · 聊天",rule:""});
   el("close").onclick = ()=>edit.close();
@@ -413,6 +428,9 @@ if (LIVE && !DATA.share_mode) openLearning = (function () {
   edit.querySelector("form").onsubmit = async e=>{
     e.preventDefault();
     const status=el("mode").value;
+    if(status==="observed" && !["文风","文字表达"].includes(el("cat").value)){
+      el("error").textContent="文风参考只适用于文风或文字表达，请调整分类或使用范围。";return;
+    }
     if (status==="personal" && !window.confirm("确认将这条要求和适用条件用于本机其他项目？")) return;
     const record={id:editing.id,revision:editing.revision,source:editing.source,rule:el("text").value,
       category:el("cat").value,context:el("context").value,status:status,confirm:status==="personal"};

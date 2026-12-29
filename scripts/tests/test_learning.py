@@ -52,6 +52,21 @@ class LearningTest(unittest.TestCase):
         a.set_capture(False)
         self.assertFalse(a.read()["capture"])
 
+    def test_automatic_modes_are_scoped_and_reversible(self):
+        a, b = self.a, self.b
+        self.assertTrue(a.set_adaptive(True)["capture"])
+        self.assertTrue(a.read()["adaptive"])
+        row = a.save(dict(self.row, status="learned"))
+        with self.assertRaises(ValueError):
+            a.save(dict(self.row, status="observed"))
+        a.save(dict(self.row, category="文风", status="observed"))
+        self.assertFalse(b.read()["cards"])
+        a.save(dict(row, status="retired"))
+        a.set_capture(False)
+        a.set_capture(True)
+        self.assertFalse(a.read()["adaptive"])
+        self.assertEqual({c["status"] for c in a.read()["cards"]}, {"observed", "retired"})
+
     def test_evidence_and_read_only(self):
         root = self.a.root
         (root / "LAYOUT-PROFILE.md").write_text(
@@ -247,6 +262,8 @@ class LearningTest(unittest.TestCase):
             status, _, raw = req("POST", "/api/learning", {"capture": True}, auth)
             self.assertEqual(status, 200)
             self.assertTrue(json.loads(raw.decode("utf-8"))["capture"])
+            self.assertTrue(json.loads(req("POST", "/api/learning", {"adaptive": True}, auth)[2])["adaptive"])
+            self.assertTrue(json.loads(req("GET", "/api/learning")[2])["adaptive"])
             self.assertFalse(self.b.read()["capture"])
 
             secret_rule = "讨论保留影响判断的关键数值"

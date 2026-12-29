@@ -53,7 +53,9 @@ python scripts/check_manuscript.py --root "<项目目录>" --lint "<写作 Skill
 - **样刊统计**　读取 `.manuscript_lint.baseline.json` 的章节、样本贡献、句数和跳过原因。展示缓存不等于复核原页。
 - **稿件对照**　已有核对记录时出现，也可用 `#venue-compare`。按差异、待核对、已核对、按条件筛选。换稿后刷新，指纹或当前主稿不符时显示旧版提示。
 
-需要后续聊天建议时，勾选项目开关。配套 scientific-manuscript-editor 的 Agent 通过 `scripts/author_feedback.py --root "<项目目录>" --check` 读取开关和已采用要求，按当前对话中明确的纠正调用 `--suggest`。取决于 Agent 执行，后台不读取聊天记录。未使用配套 Skill 时可以手动记录。新建议默认待确认。
+仅开启「整理本项目反馈」时，配套写作 Skill 用 `--suggest` 提出待确认建议。开启「自动沿用」后，明确纠正通过 `--learn --signal correction` 直接在本项目生效。作者审阅后继续沿用的表达可通过 `--learn --signal retained` 记为文风参考，只影响写法，不推定作者接受科学判断。后续改口可更新原记录并保留历史。关闭自动沿用只影响后续学习，已有记录可在「调整要求」中停用。跨项目分享仍需明确选择。
+
+写作 Agent 通过配套 scientific-manuscript-editor 的 `scripts/author_feedback.py --root "<项目目录>" --check` 读取要求和文风参考。取决于 Agent 执行，无后台聊天监听。页面数量表示可供读取的记录，不保证某次写作已落实。
 
 经验库保存在当前用户的 `~/.scientific-project-viewer/learning-v1/rules/`，按解析后的项目路径区分。文件夹移动后本项目记录不会自动迁移。跨项目条目仅向其他项目提供当前内容、分类、适用范围和状态，不带原批注、来源定位和早期版本。修改或停用请回到来源项目。仅在本人设备上使用，跨项目前删去稿件私有信息。普通离线和分享 HTML 不嵌入此库。
 

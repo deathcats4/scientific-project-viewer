@@ -56,6 +56,21 @@ class Library:
     def capture(self):
         return self.folder / (self.project + ".enabled")
 
+    @property
+    def adaptive(self):
+        return self.folder / (self.project + ".adaptive")
+
+    def set_adaptive(self, value):
+        self.check()
+        if not isinstance(value, bool) or self.adaptive.is_symlink():
+            raise ValueError("invalid learning mode")
+        if value:
+            self.set_capture(True)
+            self.adaptive.touch()
+        else:
+            self.adaptive.unlink(missing_ok=True)
+        return {"capture": self.capture.is_file(), "adaptive": value}
+
     def set_capture(self, value):
         self.check()
         if not isinstance(value, bool) or self.capture.is_symlink():
@@ -64,6 +79,7 @@ class Library:
             self.folder.mkdir(parents=True, exist_ok=True)
             self.capture.touch()
         else:
+            self.set_adaptive(False)
             self.capture.unlink(missing_ok=True)
         return {"capture": value}
 
@@ -80,7 +96,8 @@ class Library:
                 cards.append({k: row[k] for k in ("id", "revision", "rule", "context", "category", "updated", "status")}
                              | dict(external=True, source="其他项目已确认", history=[]))
         return dict(cards=sorted(cards, key=lambda r: r["updated"], reverse=True),
-                    capture=self.capture.is_file(), **evidence(self.root))
+                    capture=self.capture.is_file(), adaptive=self.capture.is_file() and self.adaptive.is_file(),
+                    **evidence(self.root))
 
     def save(self, body):
         self.check()
@@ -105,12 +122,14 @@ class Library:
             if not isinstance(value, str) or not value.strip() or len(value) > n:
                 raise ValueError("invalid " + k)
             row[k] = value.strip()
-        if row["status"] not in ("candidate", "project", "personal", "retired"):
+        if row["status"] not in ("candidate", "project", "personal", "retired", "learned", "observed"):
             raise ValueError("invalid status")
+        if row["status"] == "observed" and row["category"] not in ("文风", "文字表达"):
+            raise ValueError("style hints only")
         if row["status"] == "personal" and body.get("confirm") is not True:
             raise ValueError("confirm scope")
         if history:
-            row["source"] = history[0]["source"]
+            row["source"] = history[-1]["source"]
         row.update(id=key, project=self.project, revision=len(history)+1, history=history,
                    updated=dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds"))
         self.folder.mkdir(parents=True, exist_ok=True)
