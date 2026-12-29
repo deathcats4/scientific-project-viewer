@@ -705,9 +705,11 @@ def create_live_server(state: LiveWorkbenchState, port: int = 0) -> http.server.
                 return
 
             if path == "/api/state":
-                fp, payload, _ = state.get_snapshot(force=False)
+                qs = urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query)
+                force = (qs.get("force") or [""])[0] == "1"
+                fp, payload, _ = state.get_snapshot(force=force)
                 etag = f'"{fp}"'
-                if self.headers.get("If-None-Match") == etag:
+                if not force and self.headers.get("If-None-Match") == etag:
                     self._send_bytes(304, b"", "application/json; charset=utf-8", etag=etag)
                     return
                 self._send_json(200, payload, etag=etag)

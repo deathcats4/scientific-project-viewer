@@ -1,0 +1,1006 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Scientific Project Viewer · 科研项目审阅与协作工作台</title>
+  <style>
+    :root {
+      --bg: #f4f5f3;
+      --surface: #ffffff;
+      --rail: #f8f9f8;
+      --line: #dce2e5;
+      --ink: #1e3142;
+      --ink-2: #526575;
+      --ink-3: #768896;
+      --accent: #173752;
+      --accent-hover: #244f73;
+      --ok-bg: #e5f3ec;
+      --ok-ink: #1c664e;
+      --warn-bg: #fef4e3;
+      --warn-ink: #8a5a14;
+      --err-bg: #fcebe9;
+      --err-ink: #9f2d20;
+      --bar-h: 46px;
+      --font-sans: "Microsoft YaHei UI", "PingFang SC", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      --font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    }
+    * { box-sizing: border-box; }
+    html, body {
+      margin: 0;
+      padding: 0;
+      height: 100%;
+      width: 100%;
+      overflow: hidden;
+      background: var(--bg);
+      color: var(--ink);
+      font: 13.5px/1.5 var(--font-sans);
+      -webkit-font-smoothing: antialiased;
+    }
+    button, input { font: inherit; color: inherit; }
+    button { cursor: pointer; }
+
+    .app {
+      display: flex;
+      flex-direction: column;
+      height: 100vh;
+      width: 100vw;
+    }
+
+    /* Compact desktop project bar */
+    .desktop-bar {
+      height: var(--bar-h);
+      flex: none;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 0 14px;
+      background: var(--surface);
+      border-bottom: 1px solid var(--line);
+      user-select: none;
+      position: relative;
+      z-index: 30;
+    }
+    .bar-left, .bar-right {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      min-width: 0;
+    }
+    .bar-left { flex: 1; }
+    .brand-mark {
+      width: 26px;
+      height: 26px;
+      flex: none;
+      border-radius: 6px;
+      background: var(--accent);
+      display: grid;
+      align-content: center;
+      justify-content: center;
+      gap: 3px;
+      border: 0;
+      padding: 0;
+    }
+    .brand-mark i {
+      display: block;
+      height: 2px;
+      width: 13px;
+      background: #fff;
+      border-radius: 1px;
+    }
+    .brand-mark i:last-child { width: 8px; }
+
+    .project-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      max-width: min(560px, 54vw);
+      padding: 4px 10px;
+      border-radius: 7px;
+      border: 1px solid var(--line);
+      background: var(--rail);
+      text-align: left;
+      min-width: 0;
+    }
+    .project-pill:hover { border-color: #b7c5ce; background: #f0f4f6; }
+    .project-pill-name {
+      font-weight: 700;
+      color: var(--ink);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      max-width: 210px;
+    }
+    .parent-badge {
+      font-size: 11.5px;
+      color: var(--ink-2);
+      background: #e6ecef;
+      padding: 1px 6px;
+      border-radius: 4px;
+      white-space: nowrap;
+      max-width: 140px;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .ms-sep { color: #b9c5cc; }
+    .ms-badge {
+      font-family: var(--font-mono);
+      font-size: 12px;
+      color: var(--accent);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      max-width: 210px;
+    }
+    .caret {
+      font-size: 10px;
+      color: var(--ink-3);
+      margin-left: 2px;
+    }
+
+    .status-pill {
+      font-size: 12px;
+      font-weight: 600;
+      padding: 3px 9px;
+      border-radius: 999px;
+      white-space: nowrap;
+    }
+    .status-pill.is-idle { background: #edf1f2; color: var(--ink-2); }
+    .status-pill.is-scanning { background: var(--warn-bg); color: var(--warn-ink); }
+    .status-pill.is-ready { background: var(--ok-bg); color: var(--ok-ink); }
+    .status-pill.is-cancelled { background: #edf1f2; color: var(--ink-2); }
+    .status-pill.is-error { background: var(--err-bg); color: var(--err-ink); }
+
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 5px;
+      padding: 5px 11px;
+      border-radius: 6px;
+      border: 1px solid var(--line);
+      background: var(--surface);
+      color: var(--ink);
+      font-size: 12.5px;
+      font-weight: 600;
+      white-space: nowrap;
+    }
+    .btn:hover:not(:disabled) { background: #f0f4f6; border-color: #b7c5ce; }
+    .btn:disabled { opacity: 0.45; cursor: not-allowed; }
+    .btn-primary {
+      background: var(--accent);
+      border-color: var(--accent);
+      color: #fff;
+    }
+    .btn-primary:hover:not(:disabled) { background: var(--accent-hover); border-color: var(--accent-hover); }
+    .btn-danger {
+      background: var(--err-bg);
+      border-color: #ebc5c0;
+      color: var(--err-ink);
+    }
+    .btn-danger:hover:not(:disabled) { background: #f7dcd8; }
+    .btn-lg { padding: 9px 18px; font-size: 13.5px; }
+
+    /* Recent projects popover */
+    .recent-popover {
+      position: fixed;
+      top: calc(var(--bar-h) + 6px);
+      left: 14px;
+      width: min(480px, calc(100vw - 28px));
+      max-height: min(520px, calc(100vh - 80px));
+      overflow: auto;
+      background: var(--surface);
+      border: 1px solid var(--line);
+      border-radius: 10px;
+      box-shadow: 0 12px 32px rgba(18, 38, 56, 0.14);
+      padding: 10px;
+      z-index: 60;
+      display: none;
+    }
+    .recent-popover.is-open { display: block; }
+    .pop-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 4px 6px 8px;
+      border-bottom: 1px solid var(--line);
+      margin-bottom: 8px;
+    }
+    .pop-title { font-size: 12px; font-weight: 700; color: var(--ink-2); letter-spacing: 0.4px; }
+    .recent-list { display: flex; flex-direction: column; gap: 6px; }
+    .recent-row {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 8px 10px;
+      border-radius: 7px;
+      border: 1px solid transparent;
+      background: var(--rail);
+    }
+    .recent-row:hover { border-color: #c5d2da; background: #f0f4f6; }
+    .recent-row.is-active { border-color: #88a7be; background: #eaf2f7; }
+    .recent-main {
+      flex: 1;
+      min-width: 0;
+      background: transparent;
+      border: 0;
+      padding: 0;
+      text-align: left;
+    }
+    .recent-top {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex-wrap: wrap;
+    }
+    .recent-name { font-weight: 700; color: var(--ink); }
+    .recent-path {
+      font-family: var(--font-mono);
+      font-size: 11.5px;
+      color: var(--ink-3);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      margin-top: 2px;
+    }
+    .recent-meta {
+      font-size: 11.5px;
+      color: var(--ink-2);
+      margin-top: 2px;
+    }
+    .missing-tag {
+      font-size: 11px;
+      font-weight: 600;
+      color: var(--err-ink);
+      background: var(--err-bg);
+      padding: 1px 6px;
+      border-radius: 4px;
+    }
+    .icon-btn {
+      border: 0;
+      background: transparent;
+      color: var(--ink-3);
+      padding: 4px 6px;
+      border-radius: 5px;
+      font-size: 12px;
+    }
+    .icon-btn:hover { background: #e2e8ec; color: var(--ink); }
+
+    /* Viewport */
+    .stage {
+      flex: 1;
+      min-height: 0;
+      position: relative;
+      background: var(--bg);
+    }
+    .frame-wrap {
+      position: absolute;
+      inset: 0;
+      display: none;
+    }
+    .frame-wrap.is-visible { display: block; }
+    #workbench-frame {
+      width: 100%;
+      height: 100%;
+      border: 0;
+      background: var(--surface);
+      display: block;
+    }
+
+    .panel-wrap {
+      position: absolute;
+      inset: 0;
+      overflow: auto;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 28px 20px;
+    }
+    .panel-wrap[hidden] { display: none; }
+    .card {
+      width: min(680px, 100%);
+      background: var(--surface);
+      border: 1px solid var(--line);
+      border-radius: 12px;
+      box-shadow: 0 4px 18px rgba(18, 38, 56, 0.05);
+      padding: 28px 30px;
+    }
+    .kicker {
+      font-size: 12px;
+      font-weight: 700;
+      letter-spacing: 0.6px;
+      color: var(--ink-3);
+      text-transform: uppercase;
+    }
+    .card h1 {
+      margin: 6px 0 8px;
+      font-size: 22px;
+      line-height: 1.35;
+      color: var(--ink);
+    }
+    .card p {
+      margin: 0 0 16px;
+      color: var(--ink-2);
+    }
+    .actions {
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 10px;
+      margin: 16px 0 18px;
+    }
+    .path-form {
+      display: flex;
+      gap: 8px;
+      margin: 12px 0 6px;
+    }
+    .path-input {
+      flex: 1;
+      min-width: 0;
+      padding: 8px 11px;
+      border: 1px solid var(--line);
+      border-radius: 7px;
+      background: var(--rail);
+      font-family: var(--font-mono);
+      font-size: 12.5px;
+    }
+    .path-input:focus {
+      outline: 2px solid #88a7be;
+      background: var(--surface);
+    }
+    .section-sep {
+      border: 0;
+      border-top: 1px solid var(--line);
+      margin: 20px 0 14px;
+    }
+    .readonly-note {
+      font-size: 12px;
+      color: var(--ink-3);
+      margin-top: 12px;
+    }
+
+    .spinner {
+      width: 22px;
+      height: 22px;
+      border: 2.5px solid #dce3e7;
+      border-top-color: var(--accent);
+      border-radius: 50%;
+      animation: spin 0.8s linear infinite;
+      flex: none;
+    }
+    @keyframes spin { to { transform: rotate(360deg); } }
+    .scan-row {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      margin-bottom: 12px;
+    }
+    .path-box {
+      font-family: var(--font-mono);
+      font-size: 12px;
+      color: var(--ink-2);
+      background: var(--rail);
+      border: 1px solid var(--line);
+      border-radius: 7px;
+      padding: 9px 11px;
+      word-break: break-all;
+      margin: 10px 0 16px;
+    }
+    details.err-details {
+      margin: 10px 0 16px;
+      background: var(--rail);
+      border: 1px solid var(--line);
+      border-radius: 7px;
+      padding: 8px 11px;
+    }
+    details.err-details summary { cursor: pointer; font-size: 12.5px; color: var(--ink-2); }
+    details.err-details pre {
+      margin: 8px 0 0;
+      font-family: var(--font-mono);
+      font-size: 11.5px;
+      white-space: pre-wrap;
+      word-break: break-word;
+      color: var(--err-ink);
+    }
+
+    .toast {
+      position: fixed;
+      right: 16px;
+      bottom: 16px;
+      max-width: 380px;
+      padding: 9px 13px;
+      border-radius: 8px;
+      background: var(--accent);
+      color: #fff;
+      font-size: 12.5px;
+      box-shadow: 0 8px 22px rgba(18, 38, 56, 0.22);
+      z-index: 90;
+      display: none;
+    }
+    .toast.is-open { display: block; }
+  </style>
+</head>
+<body>
+  <div class="app">
+    <header class="desktop-bar">
+      <div class="bar-left">
+        <button type="button" class="brand-mark" id="btn-home" title="回到项目选择页" aria-label="回到项目选择页">
+          <i></i><i></i><i></i>
+        </button>
+        <button type="button" class="project-pill" id="btn-recent-toggle" aria-expanded="false" aria-controls="recent-popover">
+          <span class="project-pill-name" id="bar-project-name">选择论文项目</span>
+          <span class="parent-badge" id="bar-parent-hint" hidden></span>
+          <span class="ms-sep" id="bar-ms-sep" hidden>/</span>
+          <span class="ms-badge" id="bar-ms-label" hidden></span>
+          <span class="caret">▼</span>
+        </button>
+      </div>
+      <div class="bar-right">
+        <span class="status-pill is-idle" id="bar-status" role="status">未打开项目</span>
+        <button type="button" class="btn btn-primary" id="btn-open-dir">打开目录</button>
+        <button type="button" class="btn" id="btn-rescan" disabled>重新扫描</button>
+        <button type="button" class="btn" id="btn-close-project" disabled>切换 / 返回</button>
+      </div>
+    </header>
+
+    <div class="recent-popover" id="recent-popover" role="dialog" aria-label="最近打开的项目">
+      <div class="pop-head">
+        <span class="pop-title">最近项目</span>
+        <button type="button" class="btn" id="btn-pop-pick">选择其他目录…</button>
+      </div>
+      <div class="recent-list" id="popover-recent-list"></div>
+    </div>
+
+    <main class="stage">
+      <!-- Active workbench iframe -->
+      <div class="frame-wrap" id="frame-wrap">
+        <iframe id="workbench-frame" title="Scientific Project Viewer 审阅页" src="about:blank"></iframe>
+      </div>
+
+      <!-- Idle / Welcome panel -->
+      <div class="panel-wrap" id="panel-idle">
+        <div class="card">
+          <div class="kicker">Scientific Project Viewer · 桌面工作台（A1）</div>
+          <h1>打开一个本地论文目录开始审阅</h1>
+          <p>复用现有只读扫描器与实时看板。目标论文目录全程只读，未提交草稿、正式批注与最近项目记录均保存在项目目录之外。</p>
+          <div class="actions">
+            <button type="button" class="btn btn-primary btn-lg" id="btn-welcome-pick">选择论文目录（只读）</button>
+          </div>
+          <form class="path-form" id="welcome-path-form">
+            <input class="path-input" id="welcome-path-input" type="text" placeholder="或直接粘贴本地论文目录路径后回车（支持中文与空格路径）" autocomplete="off" spellcheck="false">
+            <button type="submit" class="btn">打开路径</button>
+          </form>
+          <div id="welcome-recent-wrap" hidden>
+            <hr class="section-sep">
+            <div class="kicker" style="margin-bottom:8px;">最近打开的项目</div>
+            <div class="recent-list" id="welcome-recent-list"></div>
+          </div>
+          <div class="readonly-note">仅载入本次启动的本机回环地址（127.0.0.1），切换项目或关闭窗口时自动回收本窗口启动的服务进程。</div>
+        </div>
+      </div>
+
+      <!-- Scanning panel -->
+      <div class="panel-wrap" id="panel-scanning" hidden>
+        <div class="card">
+          <div class="scan-row">
+            <div class="spinner" aria-hidden="true"></div>
+            <div>
+              <div class="kicker">正在启动只读扫描服务</div>
+              <h1 style="margin:2px 0 0;font-size:19px;" id="scan-title">扫描项目中…</h1>
+            </div>
+          </div>
+          <div class="path-box" id="scan-path"></div>
+          <p id="scan-elapsed">已等待 0 秒。扫描期间可随时取消，不会修改目录中的任何文件。</p>
+          <div class="actions">
+            <button type="button" class="btn btn-danger" id="btn-cancel-scan">取消扫描</button>
+            <button type="button" class="btn" id="btn-scan-pick-other">改选其他目录</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Error / Cancelled panel -->
+      <div class="panel-wrap" id="panel-error" hidden>
+        <div class="card">
+          <div class="kicker" id="err-kicker">无法打开项目</div>
+          <h1 id="err-title">目录无法访问</h1>
+          <p id="err-message"></p>
+          <div class="path-box" id="err-path" hidden></div>
+          <details class="err-details" id="err-details" hidden>
+            <summary>查看技术详情</summary>
+            <pre id="err-detail-text"></pre>
+          </details>
+          <div class="actions">
+            <button type="button" class="btn btn-primary" id="btn-err-pick">重新选择目录</button>
+            <button type="button" class="btn" id="btn-err-retry">重试该目录</button>
+            <button type="button" class="btn" id="btn-err-home">返回首页</button>
+          </div>
+          <div id="err-recent-wrap" hidden>
+            <hr class="section-sep">
+            <div class="kicker" style="margin-bottom:8px;">切换到其他最近项目</div>
+            <div class="recent-list" id="err-recent-list"></div>
+          </div>
+        </div>
+      </div>
+    </main>
+  </div>
+
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+  <script id="desktop-boot" type="application/json">__SPV_DESKTOP_BOOT__</script>
+  <script>
+    (function () {
+      var BOOT = JSON.parse(document.getElementById("desktop-boot").textContent);
+      var CSRF = BOOT.csrfToken;
+      var currentState = BOOT.initial || { session: { status: "idle", switch_seq: 0 }, recent: [] };
+      var loadedLiveUrl = "";
+      var loadedOrigin = "";
+      var loadedSeq = -1;
+      var scanTimer = null;
+      var scanStartTs = 0;
+      var pollTimer = null;
+      var reqCounter = 0;
+      var pendingFrameReqs = new Map();
+      var toastTimer = null;
+
+      function $(id) { return document.getElementById(id); }
+
+      function showToast(msg) {
+        if (!msg) return;
+        var el = $("toast");
+        el.textContent = msg;
+        el.classList.add("is-open");
+        if (toastTimer) clearTimeout(toastTimer);
+        toastTimer = setTimeout(function () { el.classList.remove("is-open"); }, 3200);
+      }
+
+      function isLoopbackHttpUrl(raw) {
+        try {
+          var u = new URL(raw);
+          return u.protocol === "http:" && (u.hostname === "127.0.0.1" || u.hostname === "localhost") && !!u.port;
+        } catch (_) {
+          return false;
+        }
+      }
+
+      function postJson(url, body) {
+        return fetch(url, {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            "X-SPV-Desktop-Token": CSRF
+          },
+          body: JSON.stringify(body || {})
+        }).then(function (resp) {
+          if (!resp.ok) throw new Error("http_" + resp.status);
+          return resp.json();
+        });
+      }
+
+      function sendFrameRequest(type, timeoutMs) {
+        var frame = $("workbench-frame");
+        if (!frame || !frame.contentWindow || !loadedOrigin || !loadedLiveUrl) {
+          return Promise.resolve({ ok: false, skipped: true });
+        }
+        return new Promise(function (resolve) {
+          var reqId = "req_" + (++reqCounter) + "_" + Date.now();
+          var timer = setTimeout(function () {
+            pendingFrameReqs.delete(reqId);
+            resolve({ ok: false, timeout: true });
+          }, timeoutMs || 1500);
+          pendingFrameReqs.set(reqId, function (data) {
+            clearTimeout(timer);
+            resolve(data);
+          });
+          try {
+            frame.contentWindow.postMessage({ type: type, reqId: reqId }, loadedOrigin);
+          } catch (_) {
+            clearTimeout(timer);
+            pendingFrameReqs.delete(reqId);
+            resolve({ ok: false, postError: true });
+          }
+        });
+      }
+
+      function flushActiveFrameBeforeLeave() {
+        if (!loadedLiveUrl) return Promise.resolve();
+        return sendFrameRequest("spv-desktop-flush", 1500).then(function () {
+          unloadFrame();
+        });
+      }
+
+      function unloadFrame() {
+        var frame = $("workbench-frame");
+        if (frame && frame.getAttribute("src") !== "about:blank") {
+          frame.setAttribute("src", "about:blank");
+        }
+        loadedLiveUrl = "";
+        loadedOrigin = "";
+        loadedSeq = -1;
+        pendingFrameReqs.forEach(function (fn) { fn({ ok: false, aborted: true }); });
+        pendingFrameReqs.clear();
+      }
+
+      function closeRecentPopover() {
+        $("recent-popover").classList.remove("is-open");
+        $("btn-recent-toggle").setAttribute("aria-expanded", "false");
+      }
+
+      function renderRecentInto(container, recent, allowRemove) {
+        container.innerHTML = "";
+        if (!recent || !recent.length) {
+          var empty = document.createElement("div");
+          empty.style.cssText = "padding:10px 6px;color:#768896;font-size:12.5px;";
+          empty.textContent = "暂无最近项目，点击「打开目录」选择论文文件夹。";
+          container.appendChild(empty);
+          return;
+        }
+        recent.forEach(function (item) {
+          var row = document.createElement("div");
+          row.className = "recent-row" + (item.is_active ? " is-active" : "");
+
+          var main = document.createElement("button");
+          main.type = "button";
+          main.className = "recent-main";
+          main.addEventListener("click", function () {
+            closeRecentPopover();
+            openPath(item.path);
+          });
+
+          var top = document.createElement("div");
+          top.className = "recent-top";
+          var nameEl = document.createElement("span");
+          nameEl.className = "recent-name";
+          nameEl.textContent = item.name || item.path;
+          top.appendChild(nameEl);
+
+          if (item.parent_hint) {
+            var pBadge = document.createElement("span");
+            pBadge.className = "parent-badge";
+            pBadge.textContent = item.parent_hint;
+            top.appendChild(pBadge);
+          }
+          if (!item.exists) {
+            var miss = document.createElement("span");
+            miss.className = "missing-tag";
+            miss.textContent = "目录缺失";
+            top.appendChild(miss);
+          }
+          main.appendChild(top);
+
+          if (item.active_manuscript) {
+            var meta = document.createElement("div");
+            meta.className = "recent-meta";
+            meta.textContent = "当前稿：" + item.active_manuscript;
+            main.appendChild(meta);
+          }
+
+          var pathEl = document.createElement("div");
+          pathEl.className = "recent-path";
+          pathEl.textContent = item.path;
+          pathEl.title = item.path;
+          main.appendChild(pathEl);
+
+          row.appendChild(main);
+
+          if (allowRemove) {
+            var rm = document.createElement("button");
+            rm.type = "button";
+            rm.className = "icon-btn";
+            rm.title = "从最近列表移除（不删除磁盘文件）";
+            rm.textContent = "✕";
+            rm.addEventListener("click", function (ev) {
+              ev.stopPropagation();
+              postJson("/api/desktop/recent/remove", { path: item.path })
+                .then(applyState)
+                .catch(function () { showToast("移除失败，请重试"); });
+            });
+            row.appendChild(rm);
+          }
+
+          container.appendChild(row);
+        });
+      }
+
+      function updateScanElapsed() {
+        var sec = Math.max(0, Math.floor((Date.now() - scanStartTs) / 1000));
+        $("scan-elapsed").textContent = "已等待 " + sec + " 秒。扫描期间可随时取消，不会修改目录中的任何文件。";
+      }
+
+      function startPolling() {
+        if (pollTimer) return;
+        pollTimer = setInterval(function () {
+          fetch("/api/desktop/state", { cache: "no-store" })
+            .then(function (r) { return r.ok ? r.json() : null; })
+            .then(function (st) {
+              if (st) applyState(st);
+            })
+            .catch(function () {});
+        }, 250);
+      }
+
+      function stopPolling() {
+        if (pollTimer) {
+          clearInterval(pollTimer);
+          pollTimer = null;
+        }
+      }
+
+      function applyState(nextState) {
+        if (!nextState || !nextState.session) return;
+        // Ignore stale out-of-order responses from earlier switches
+        var prevSeq = (currentState && currentState.session && currentState.session.switch_seq) || 0;
+        var nextSeq = nextState.session.switch_seq || 0;
+        if (nextSeq < prevSeq) return;
+
+        currentState = nextState;
+        var s = nextState.session;
+        var recent = nextState.recent || [];
+
+        // Top bar project & active manuscript display
+        $("bar-project-name").textContent = s.name || "选择论文项目";
+        if (s.parent_hint && (s.duplicate_name || s.status === "ready" || s.status === "scanning")) {
+          $("bar-parent-hint").textContent = s.parent_hint;
+          $("bar-parent-hint").hidden = false;
+        } else {
+          $("bar-parent-hint").hidden = true;
+        }
+
+        var msText = s.active_manuscript || s.active_version || "";
+        if (s.status === "ready" && msText) {
+          $("bar-ms-sep").hidden = false;
+          $("bar-ms-label").hidden = false;
+          $("bar-ms-label").textContent = msText;
+          $("bar-ms-label").title = msText;
+        } else {
+          $("bar-ms-sep").hidden = true;
+          $("bar-ms-label").hidden = true;
+        }
+
+        var statusEl = $("bar-status");
+        statusEl.className = "status-pill is-" + s.status;
+        var statusMap = {
+          idle: "未打开项目",
+          scanning: "扫描中…",
+          ready: "只读就绪",
+          cancelled: "已取消",
+          error: "异常"
+        };
+        statusEl.textContent = statusMap[s.status] || s.status;
+
+        $("btn-rescan").disabled = !(s.status === "ready" || (s.status === "error" && !!s.root_path));
+        $("btn-close-project").disabled = (s.status === "idle");
+
+        document.title = s.name
+          ? (s.name + " · Scientific Project Viewer")
+          : "Scientific Project Viewer · 科研项目审阅与协作工作台";
+
+        // Recent lists
+        renderRecentInto($("popover-recent-list"), recent, true);
+        $("welcome-recent-wrap").hidden = recent.length === 0;
+        renderRecentInto($("welcome-recent-list"), recent, true);
+        $("err-recent-wrap").hidden = recent.length === 0;
+        renderRecentInto($("err-recent-list"), recent, false);
+
+        // Toggle main panels
+        $("panel-idle").hidden = (s.status !== "idle");
+        $("panel-scanning").hidden = (s.status !== "scanning");
+        $("panel-error").hidden = !(s.status === "error" || s.status === "cancelled");
+        $("frame-wrap").classList.toggle("is-visible", s.status === "ready");
+
+        if (s.status === "scanning") {
+          unloadFrame();
+          $("scan-title").textContent = "正在扫描「" + (s.name || "项目") + "」…";
+          $("scan-path").textContent = s.root_path || "";
+          if (!scanTimer) {
+            scanStartTs = Date.now();
+            updateScanElapsed();
+            scanTimer = setInterval(updateScanElapsed, 1000);
+          }
+          startPolling();
+        } else {
+          if (scanTimer) {
+            clearInterval(scanTimer);
+            scanTimer = null;
+          }
+          stopPolling();
+        }
+
+        if (s.status === "error" || s.status === "cancelled") {
+          unloadFrame();
+          $("err-kicker").textContent = s.status === "cancelled" ? "扫描已取消" : "无法打开项目";
+          $("err-title").textContent = s.status === "cancelled"
+            ? "已停止扫描当前目录"
+            : (s.error_code === "missing_directory" ? "找不到该项目目录" : "扫描或启动本地服务失败");
+          $("err-message").textContent = s.error_message || "请重新选择目录或重试。";
+          if (s.root_path || s.last_attempted_path) {
+            $("err-path").textContent = s.root_path || s.last_attempted_path;
+            $("err-path").hidden = false;
+          } else {
+            $("err-path").hidden = true;
+          }
+          if (s.error_detail) {
+            $("err-detail-text").textContent = s.error_detail;
+            $("err-details").hidden = false;
+          } else {
+            $("err-details").hidden = true;
+          }
+          $("btn-err-retry").disabled = !(s.root_path || s.last_attempted_path);
+        }
+
+        if (s.status === "ready") {
+          if (!isLoopbackHttpUrl(s.live_url)) {
+            unloadFrame();
+            showToast("拒绝加载非本机回环地址");
+            return;
+          }
+          if (loadedLiveUrl !== s.live_url || loadedSeq !== s.switch_seq) {
+            loadedLiveUrl = s.live_url;
+            loadedOrigin = new URL(s.live_url).origin;
+            loadedSeq = s.switch_seq;
+            var embedUrl = new URL(s.live_url);
+            embedUrl.searchParams.set("embed", "desktop");
+            $("workbench-frame").setAttribute("src", embedUrl.toString());
+          }
+        } else if (s.status === "idle") {
+          unloadFrame();
+        }
+      }
+
+      function openPath(pathStr) {
+        if (!pathStr || !pathStr.trim()) {
+          showToast("请输入或选择一个本地目录");
+          return;
+        }
+        flushActiveFrameBeforeLeave().then(function () {
+          return postJson("/api/desktop/open", { path: pathStr.trim() });
+        }).then(applyState).catch(function () {
+          showToast("无法联系本地桌面服务");
+        });
+      }
+
+      function pickFolderAndOpen() {
+        closeRecentPopover();
+        flushActiveFrameBeforeLeave().then(function () {
+          return postJson("/api/desktop/pick", { auto_open: true });
+        }).then(function (res) {
+          if (res && res.state) applyState(res.state);
+        }).catch(function () {
+          showToast("无法打开系统目录选择框");
+        });
+      }
+
+      function cancelCurrentScan() {
+        postJson("/api/desktop/cancel", {})
+          .then(applyState)
+          .catch(function () { showToast("取消请求失败"); });
+      }
+
+      function rescanCurrent() {
+        var s = currentState.session || {};
+        if (s.status === "ready" && loadedOrigin) {
+          $("btn-rescan").disabled = true;
+          sendFrameRequest("spv-desktop-rescan", 15000).then(function (res) {
+            $("btn-rescan").disabled = false;
+            if (res && res.ok) {
+              showToast("已完成重新扫描");
+              if (res.activeManuscript) {
+                postJson("/api/desktop/meta", {
+                  project_id: s.project_id,
+                  active_manuscript: res.activeManuscript
+                }).then(applyState).catch(function () {});
+              }
+            } else {
+              // Fall back to server-side full rescan (e.g. if directory was deleted or child exited)
+              flushActiveFrameBeforeLeave().then(function () {
+                return postJson("/api/desktop/rescan", {});
+              }).then(applyState).catch(function () { showToast("重新扫描失败"); });
+            }
+          });
+        } else {
+          postJson("/api/desktop/rescan", {})
+            .then(applyState)
+            .catch(function () { showToast("重新扫描失败"); });
+        }
+      }
+
+      function closeProject() {
+        closeRecentPopover();
+        flushActiveFrameBeforeLeave().then(function () {
+          return postJson("/api/desktop/close_project", {});
+        }).then(applyState).catch(function () {
+          showToast("关闭项目失败");
+        });
+      }
+
+      // Listen strictly to verified active iframe origin messages
+      window.addEventListener("message", function (ev) {
+        var frame = $("workbench-frame");
+        if (!frame || ev.source !== frame.contentWindow) return;
+        if (!loadedOrigin || ev.origin !== loadedOrigin) return;
+        var data = ev.data;
+        if (!data || typeof data !== "object") return;
+
+        if (data.reqId && pendingFrameReqs.has(data.reqId)) {
+          var cb = pendingFrameReqs.get(data.reqId);
+          pendingFrameReqs.delete(data.reqId);
+          cb(data);
+          return;
+        }
+        if (data.type === "spv-workbench-ready") {
+          var s = currentState.session || {};
+          if (s.status !== "ready") return;
+          if (data.projectId && s.project_id && data.projectId !== s.project_id) return;
+          postJson("/api/desktop/meta", {
+            project_id: data.projectId || s.project_id,
+            active_manuscript: data.activeManuscript || "",
+            active_version: data.activeVersion || "",
+            comment_count: typeof data.commentCount === "number" ? data.commentCount : null,
+            draft_count: typeof data.draftCount === "number" ? data.draftCount : null
+          }).then(applyState).catch(function () {});
+        }
+      });
+
+      // UI wiring
+      $("btn-open-dir").addEventListener("click", pickFolderAndOpen);
+      $("btn-welcome-pick").addEventListener("click", pickFolderAndOpen);
+      $("btn-pop-pick").addEventListener("click", pickFolderAndOpen);
+      $("btn-err-pick").addEventListener("click", pickFolderAndOpen);
+      $("btn-scan-pick-other").addEventListener("click", pickFolderAndOpen);
+
+      $("btn-cancel-scan").addEventListener("click", cancelCurrentScan);
+      $("btn-rescan").addEventListener("click", rescanCurrent);
+      $("btn-close-project").addEventListener("click", closeProject);
+      $("btn-home").addEventListener("click", closeProject);
+      $("btn-err-home").addEventListener("click", closeProject);
+      $("btn-err-retry").addEventListener("click", function () {
+        var s = currentState.session || {};
+        var retryPath = s.root_path || s.last_attempted_path;
+        if (retryPath) openPath(retryPath);
+      });
+
+      $("welcome-path-form").addEventListener("submit", function (ev) {
+        ev.preventDefault();
+        openPath($("welcome-path-input").value);
+      });
+
+      $("btn-recent-toggle").addEventListener("click", function (ev) {
+        ev.stopPropagation();
+        var pop = $("recent-popover");
+        var willOpen = !pop.classList.contains("is-open");
+        if (willOpen) {
+          fetch("/api/desktop/state", { cache: "no-store" })
+            .then(function (r) { return r.ok ? r.json() : null; })
+            .then(function (st) { if (st) applyState(st); })
+            .catch(function () {});
+        }
+        pop.classList.toggle("is-open", willOpen);
+        $("btn-recent-toggle").setAttribute("aria-expanded", String(willOpen));
+      });
+
+      document.addEventListener("click", function (ev) {
+        var pop = $("recent-popover");
+        if (pop.classList.contains("is-open") && !pop.contains(ev.target) && !$("btn-recent-toggle").contains(ev.target)) {
+          closeRecentPopover();
+        }
+      });
+
+      document.addEventListener("keydown", function (ev) {
+        if (ev.key === "Escape") closeRecentPopover();
+      });
+
+      // Flush drafts cleanly when the desktop window is closing
+      window.addEventListener("pagehide", function () {
+        var frame = $("workbench-frame");
+        if (frame && frame.contentWindow && loadedOrigin) {
+          try {
+            frame.contentWindow.postMessage({ type: "spv-desktop-flush", reqId: "unload" }, loadedOrigin);
+          } catch (_) {}
+        }
+      });
+
+      applyState(currentState);
+    })();
+  </script>
+</body>
+</html>

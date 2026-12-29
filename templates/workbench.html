@@ -2518,6 +2518,10 @@
       .reader-bar { padding-inline: 8px; }
       .compare-grid { gap: 8px; padding-right: 16px; }
     }
+    body.is-desktop-embed .topbar-brand { display: none; }
+    body.is-desktop-embed .topbar { justify-content: space-between; gap: 10px; padding: 0 14px; }
+    body.is-desktop-embed .topbar-nav { gap: 2px; scrollbar-width: thin; }
+    body.is-desktop-embed .nav-tab { padding: 0 9px; font-size: 13px; white-space: nowrap; }
   </style>
 </head>
 <body>
@@ -2712,21 +2716,39 @@
         };
       }
 
+      function showReadingNotice(text) {
+        if (!text) return;
+        document.querySelectorAll(".reading-note").forEach(function (n) { n.remove(); });
+        var note = document.createElement("div");
+        note.className = "reading-note";
+        note.setAttribute("role", "status");
+        note.textContent = text;
+        document.body.appendChild(note);
+        window.setTimeout(function () { note.remove(); }, 4500);
+      }
+
       function restoreModeScrollAnchor(anchor) {
         var pane = document.getElementById("reader-scroll");
-        if (!pane || !anchor) return;
+        if (!pane || !anchor) return "none";
         if (anchor.atStart) {
           pane.scrollTop = 0;
-          return;
+          return "at_start";
         }
 
         var block = anchor.sectionId && document.getElementById("block-" + anchor.sectionId);
-        if (!block) return;
+        if (!block) {
+          pane.scrollTop = 0;
+          return "missing_section";
+        }
         var target = null;
-        var paragraphs = Array.from(block.querySelectorAll(".para-wrap[data-para-idx]"));
+        var exactPara = false;
+        var paragraphSelector = state.bilingual ? ".compare-col[data-para-idx]" : ".para-wrap[data-para-idx]";
+        var paragraphs = Array.from(block.querySelectorAll(paragraphSelector));
         if (anchor.paraIdx !== null && anchor.paraIdx !== undefined) {
           target = paragraphs.find(function (el) { return el.dataset.paraIdx === String(anchor.paraIdx); }) || null;
-          if (!target && /^\d+$/.test(String(anchor.paraIdx))) {
+          if (target) {
+            exactPara = true;
+          } else if (/^\d+$/.test(String(anchor.paraIdx))) {
             var wanted = Number(anchor.paraIdx);
             target = paragraphs.reduce(function (closest, el) {
               if (!closest) return el;
@@ -2750,6 +2772,9 @@
           document.getElementById("paper-stream").appendChild(spacer);
         }
         pane.scrollTop = Math.max(0, desired);
+        if (anchor.paraIdx === null || anchor.paraIdx === undefined) return "exact";
+        if (exactPara) return "exact";
+        return target ? "nearest_para" : "section_only";
       }
 
       function switchReadingLanguage(lang, bilingual) {
@@ -3342,7 +3367,8 @@
               cmtFilterSecOnly: !!state.cmtFilterSecOnly,
               cmtHideApplied: !!state.cmtHideApplied,
               activeSectionId: state.activeSectionId,
-              scrollTop: sc ? Math.round(sc.scrollTop) : 0
+              scrollTop: sc ? Math.round(sc.scrollTop) : 0,
+              scrollAnchor: captureModeScrollAnchor()
             }));
           } catch (e) {}
         };
@@ -3455,27 +3481,44 @@
         saveStatus();
       }
 
+      var draftFlushPromise = null;
       function flushDrafts() {
         clearTimeout(draftTimer);
-        if (!LIVE || !pendingSnapshot || !draftReady || sendingSnapshot === pendingSnapshot) return;
+        if (!LIVE || !pendingSnapshot || !draftReady || sendingSnapshot === pendingSnapshot) {
+          return draftFlushPromise || Promise.resolve(!draftRemoteError);
+        }
         var snapshot = pendingSnapshot;
         sendingSnapshot = snapshot;
-        fetch("/api/drafts", {
+        draftFlushPromise = fetch("/api/drafts", {
           method:"POST", headers:{"Content-Type":"application/json","X-SPV-Token":LIVE.csrf_token},
           body:JSON.stringify(snapshot), keepalive:document.hidden, signal:window.AbortSignal?.timeout?.(12000)
         }).then(async resp => {
           if (!resp.ok || (await resp.json()).stamp !== snapshot.stamp) throw Error("draft_write");
-          if (snapshot !== pendingSnapshot) return;
+          if (snapshot !== pendingSnapshot) return true;
           sendingSnapshot = null;
           pendingSnapshot = null;
           draftRemoteError = false;
           saveStatus();
+          return true;
         }).catch(() => {
-          if (snapshot !== pendingSnapshot) return;
+          if (snapshot !== pendingSnapshot) return false;
           sendingSnapshot = null;
           draftRemoteError = true;
           saveStatus();
+          return false;
         });
+        return draftFlushPromise;
+      }
+
+      async function flushDraftsAwait() {
+        savePrefs(true);
+        if (!LIVE) return true;
+        var tries = 0;
+        while ((pendingSnapshot || sendingSnapshot) && tries < 3) {
+          tries++;
+          await flushDrafts();
+        }
+        return !draftRemoteError;
       }
 
       function persistDrafts(immediate) {
@@ -3807,6 +3850,57 @@
           });
       }
 
+      function currentDesktopMeta() {
+        var ms = currentMs();
+        return {
+          type: "spv-workbench-ready",
+          projectId: DATA.project_id || "",
+          projectName: (DATA.project && DATA.project.name) || "",
+          activeManuscript: ms ? (ms.curr_rel || ms.version_label || ms.label || "") : "",
+          activeVersion: ms ? (ms.version_label || "") : "",
+          commentCount: state.comments.length,
+          draftCount: drafts.size
+        };
+      }
+
+      function postDesktopMeta() {
+        if (!LIVE || !window.parent || window.parent === window) return;
+        try {
+          window.parent.postMessage(currentDesktopMeta(), "*");
+        } catch (_) {}
+      }
+
+      function applyFreshState(fresh, candidateToken) {
+        var anchor = captureModeScrollAnchor();
+        state.liveRevToken = (fresh.live && fresh.live.rev_token) ? fresh.live.rev_token : (candidateToken || state.liveRevToken);
+        DATA = fresh;
+        if (fresh.live && fresh.live.csrf_token) LIVE = fresh.live;
+        state.customDiffByLang = {};
+        if (!DATA.manuscripts.some(function (m) { return m.lang === state.lang; }) && DATA.manuscripts.length) {
+          state.lang = DATA.manuscripts[0].lang;
+        }
+        initTopbar();
+        renderReaderBar();
+        renderOutline();
+        renderPaperStream();
+        if (!state.editingCommentId) renderInspector();
+        if (state.view === "figures" && !state.editingCommentId) renderFiguresView();
+        else if (state.view === "timeline") renderTimelineView();
+        else if (state.view === "files") renderFilesView();
+        var anchorStatus = "none";
+        if (state.view === "review" && anchor) {
+          anchorStatus = restoreModeScrollAnchor(anchor);
+          if (anchorStatus === "missing_section") {
+            showReadingNotice("刷新后原章节定位已失效，已回到文稿开头。");
+          } else if (anchorStatus === "nearest_para" || anchorStatus === "section_only") {
+            showReadingNotice("刷新后原段落锚点已变动，已定位到同节相近位置。");
+          }
+          updateScrollSpyAndProgress();
+        }
+        postDesktopMeta();
+        return anchorStatus;
+      }
+
       function startLivePolling() {
         if (!LIVE) return;
         var dot = document.getElementById("live-dot");
@@ -3831,23 +3925,7 @@
                 return r.json();
               })
               .then(function (fresh) {
-                var scrollEl = document.getElementById("reader-scroll");
-                var prevScroll = scrollEl ? scrollEl.scrollTop : 0;
-                // Commit token ONLY after /api/state succeeds so transient errors retry on next poll
-                state.liveRevToken = (fresh.live && fresh.live.rev_token) ? fresh.live.rev_token : candidateToken;
-                DATA = fresh;
-                if (fresh.live && fresh.live.csrf_token) LIVE = fresh.live;
-                // Drop stale custom diffs on underlying file refresh
-                state.customDiffByLang = {};
-                initTopbar();
-                renderReaderBar();
-                renderOutline();
-                renderPaperStream();
-                if (!state.editingCommentId) renderInspector();
-                if (state.view === "figures" && !state.editingCommentId) renderFiguresView();
-                else if (state.view === "timeline") renderTimelineView();
-                else if (state.view === "files") renderFilesView();
-                if (scrollEl) scrollEl.scrollTop = prevScroll;
+                applyFreshState(fresh, candidateToken);
               });
           }).catch(function () {
             setLiveStatus("已断开", true);
@@ -5953,14 +6031,63 @@
         finishReviewSave(saving);
       }
 
+      var desktopSwitchApproved = false;
       window.addEventListener("pagehide",flushDrafts);
       window.addEventListener("online",flushDrafts);
       document.addEventListener("visibilitychange",() => { if (document.hidden) flushDrafts(); });
       window.addEventListener("beforeunload", function (ev) {
+        if (desktopSwitchApproved && !state.savingDraft && !state.syncInFlight && !state.syncPending && !pendingSnapshot) return;
         if (!drafts.size && !state.savingDraft && !state.syncInFlight && !state.syncPending && !state.storageWarning) return;
         ev.preventDefault();
         ev.returnValue = "";
       });
+
+      if (LIVE && window.parent && window.parent !== window) {
+        window.addEventListener("message", function (ev) {
+          if (ev.source !== window.parent || !ev.data || typeof ev.data !== "object") return;
+          var msg = ev.data;
+          if (msg.type === "spv-desktop-ping") {
+            postDesktopMeta();
+          } else if (msg.type === "spv-desktop-flush") {
+            flushDraftsAwait().then(function (ok) {
+              desktopSwitchApproved = !!(ok && !state.savingDraft && !state.syncInFlight && !state.syncPending);
+              var meta = currentDesktopMeta();
+              window.parent.postMessage({
+                type: "spv-desktop-flushed",
+                reqId: msg.reqId || "",
+                ok: ok,
+                draftCount: meta.draftCount,
+                activeManuscript: meta.activeManuscript
+              }, "*");
+            });
+          } else if (msg.type === "spv-desktop-rescan") {
+            fetch("/api/state?force=1", { cache: "no-store" })
+              .then(function (r) {
+                if (!r.ok) throw new Error("rescan_failed");
+                return r.json();
+              })
+              .then(function (fresh) {
+                var anchorStatus = applyFreshState(fresh, fresh.live && fresh.live.rev_token);
+                var meta = currentDesktopMeta();
+                window.parent.postMessage({
+                  type: "spv-desktop-rescanned",
+                  reqId: msg.reqId || "",
+                  ok: true,
+                  anchorStatus: anchorStatus,
+                  activeManuscript: meta.activeManuscript
+                }, "*");
+              })
+              .catch(function (err) {
+                window.parent.postMessage({
+                  type: "spv-desktop-rescanned",
+                  reqId: msg.reqId || "",
+                  ok: false,
+                  error: String(err && err.message || "rescan_failed")
+                }, "*");
+              });
+          }
+        });
+      }
 
       function saveEditedComment(cid, newBody, newIntent) {
         var text = (newBody || "").trim();
@@ -7075,27 +7202,48 @@
       }
 
       // Boot
+      if (new URLSearchParams(window.location.search).get("embed") === "desktop") {
+        document.body.classList.add("is-desktop-embed");
+      }
       var openLearning, openVenue, openOverview, openResearch, openAcademic;
       /*SPV_LEARNING*/
       initTopbar();
       var initMs = currentMs();
-      var savedSecOk = SAVED_PREFS.activeSectionId && initMs && initMs.sections.some(function (s) { return s.id === SAVED_PREFS.activeSectionId; });
+      var hadSavedSection = !!SAVED_PREFS.activeSectionId;
+      var savedSecOk = hadSavedSection && initMs && initMs.sections.some(function (s) { return s.id === SAVED_PREFS.activeSectionId; });
       state.activeSectionId = savedSecOk ? SAVED_PREFS.activeSectionId : pickInitialSection();
       renderReaderBar();
       renderOutline();
       renderPaperStream();
       renderInspector();
-      if (readerScrollEl && state.savedScrollTop > 0) {
+      if (readerScrollEl && SAVED_PREFS.scrollAnchor && typeof SAVED_PREFS.scrollAnchor === "object") {
+        window.requestAnimationFrame(function () {
+          var st = restoreModeScrollAnchor(SAVED_PREFS.scrollAnchor);
+          if (st === "missing_section") {
+            showReadingNotice("上次阅读的章节已变动或不存在，已定位到当前章节开头。");
+          } else if (st === "nearest_para" || st === "section_only") {
+            showReadingNotice("上次阅读的段落锚点已变动，已定位到同节相近位置。");
+          }
+          updateScrollSpyAndProgress();
+        });
+      } else if (readerScrollEl && state.savedScrollTop > 0) {
         window.requestAnimationFrame(function () {
           readerScrollEl.scrollTop = state.savedScrollTop;
+          if (hadSavedSection && !savedSecOk) {
+            showReadingNotice("上次阅读的章节已变动，已定位到当前文稿开头。");
+          }
           updateScrollSpyAndProgress();
         });
       } else {
+        if (hadSavedSection && !savedSecOk) {
+          showReadingNotice("上次阅读的章节已变动，已定位到当前文稿开头。");
+        }
         updateScrollSpyAndProgress();
       }
       if (LIVE) {
         loadLiveComments().finally(function () {
           restoreDrafts();
+          postDesktopMeta();
           if (openAcademic && location.hash === "#academic" && state.view === "review") switchView("academic");
           if (openResearch && /^#research(\/|$)/.test(location.hash) && state.view === "review") switchView("research");
           if (openOverview && location.hash === "#overview" && state.view === "review") switchView("overview");
