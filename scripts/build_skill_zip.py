@@ -28,6 +28,9 @@ ALLOWLIST_FILES = (
     "scripts/live_server.py",
     "scripts/learning.py",
     "scripts/project_overview.py",
+    "scripts/research.py",
+    "scripts/check_manuscript.py",
+    "scripts/tests/test_research.py",
     "scripts/venue_format.py",
     "scripts/history_extractor.py",
     "scripts/rich_render.py",
@@ -41,6 +44,7 @@ ALLOWLIST_FILES = (
     "templates/workbench.html",
     "templates/learning.js",
     "templates/overview.js",
+    "templates/research.js",
 )
 
 

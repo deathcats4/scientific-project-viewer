@@ -27,6 +27,7 @@ from pathlib import Path
 from typing import Any, Callable
 from learning import Library
 from project_overview import overview
+from research import research
 from venue_format import preview, read_venue
 
 MAX_POST_BYTES = 512 * 1024
@@ -364,7 +365,7 @@ class LiveWorkbenchState:
             if "/*SPV_LEARNING*/" in template:
                 module = Path(__file__).resolve().parents[1] / "templates" / "learning.js"
                 template = template.replace("/*SPV_LEARNING*/", "\n".join(
-                    path.read_text(encoding="utf-8") for path in (module, module.with_name("overview.js"))
+                    path.read_text(encoding="utf-8") for path in (module, module.with_name("overview.js"), module.with_name("research.js"))
                 ))
             safe_json = json.dumps(payload, ensure_ascii=False).replace("</", "<\\/")
             title = model["project_name"]
@@ -670,11 +671,15 @@ def create_live_server(state: LiveWorkbenchState, port: int = 0) -> http.server.
                     self._send_json(404, {"error": "page_unavailable"})
                 return
 
-            if path == "/api/overview":
+            if path in ("/api/overview", "/api/research"):
                 if self.headers.get("X-SPV-Token") != state.csrf_token:
                     self._send_json(403, {"error": "invalid_csrf_token"})
                     return
-                self._send_json(200, overview(state.root))
+                if path == "/api/research":
+                    _, snapshot, _ = state.get_snapshot(force=False)
+                    self._send_json(200, research(state.root, snapshot["manuscripts"]))
+                else:
+                    self._send_json(200, overview(state.root))
                 return
             if path == "/api/venue":
                 self._send_json(200, read_venue(state.root, guide_only=True))

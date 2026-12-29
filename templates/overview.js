@@ -93,7 +93,8 @@ if (LIVE && !DATA.share_mode) openOverview = (function () {
       return '<button class="ov-row ov-recent"'+trigger("recent",i)+'><time>'+esc(stamp)+'</time><span class="ov-cut">'+
         esc(r.title.replace(/^v\d+\s+/i,""))+'</span></button>';
     }).join("");
-    content.innerHTML = '<div class="ov-grid"><section><div class="ov-head"><h2>接下来</h2><small>按项目记录</small></div>'+
+    content.innerHTML = '<div class="ov-links"><button data-study="claims">论断与证据</button><button data-study="profile">参考文献学习</button><button data-study="checks">写作检查</button><button data-study="submit">投稿准备</button><button data-study="log">研究历程</button><button data-study="feedback">反馈变化</button></div>'+
+      '<div class="ov-grid"><section><div class="ov-head"><h2>接下来</h2><small>按项目记录</small></div>'+
       (tasks || empty("还没有记录下一步。"))+'</section><section><div class="ov-head"><h2>最近进展</h2>'+
       '<button data-go="timeline">查看迭代 →</button></div>'+(recent || empty("暂无当前进展摘要，可查看迭代历史。"))+
       '</section></div><section class="ov-records"><div class="ov-tools"><div class="ov-pills">'+Object.entries(tabs).map(([key,label]) =>
@@ -134,7 +135,8 @@ if (LIVE && !DATA.share_mode) openOverview = (function () {
       const body=r.code ? [r.title,r.evidence,r.status,r.note].filter(Boolean).join("\n\n") : r.body;
       dialog.innerHTML='<div class="ov-head"><h2 id="ov-title">'+esc(label+(r.code ? " · "+r.code : ""))+
         '</h2><button>关闭 ×</button></div><p>'+esc(body)+'</p><div class="ov-source">'+
-        esc(r.file+"　·　第 "+r.line+" 行　·　"+r.section)+'</div>';
+        esc(r.file+"　·　第 "+r.line+" 行　·　"+r.section)+'</div>'+
+        (d.record==="claims"?'<button data-study="claims" data-code="'+esc(r.code)+'">查看证据与正文 →</button>':'');
       dialog.showModal();
     } else if (dialog.contains(b)) dialog.close();
   });

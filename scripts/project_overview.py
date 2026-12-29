@@ -65,7 +65,10 @@ def overview(root: Path):
                 group["body"] = (group["body"] + "\n" + body)[:3000]
             elif (len(result["recent"]) < 4 and not line[0].isspace()
                   and not body.startswith(("目标期刊", "截止"))
-                  and (row["date"] or re.match(r"v\d+", body, re.I))):
+                  and (row["date"] or re.search(r"\bv\d+", row["title"], re.I))):
+                if not row["date"] and not re.match(r"v\d+", row["title"], re.I):
+                    stamp = re.search(r"\d{4}-\d\d-\d\d", section)
+                    row["date"] = stamp[0] if stamp else ""
                 result["recent"].append(row)
                 if body.endswith("："):
                     group = row

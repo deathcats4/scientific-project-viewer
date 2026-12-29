@@ -56,7 +56,7 @@ if (LIVE && !DATA.share_mode) openLearning = (function () {
   document.head.append(css);
   area.innerHTML = '<div class="lr-wrap"><div class="lr-flex lr-between"><div><h2>写作经验</h2>'+
     '<p class="lr-sub">个人偏好按确认范围沿用。期刊格式按本项目的文件和稿件版本核对。</p></div>'+
-    '<div class="lr-flex"><button class="btn-ghost" id="lr-reload">刷新</button><button class="btn-primary" id="lr-add">＋ 整理聊天要求</button></div></div>'+
+    '<div class="lr-flex"><button class="btn-ghost" data-study="profile">参考文献学习</button><button class="btn-ghost" data-study="feedback">反馈变化</button><button class="btn-ghost" id="lr-reload">刷新</button><button class="btn-primary" id="lr-add">＋ 整理聊天要求</button></div></div>'+
     '<label class="lr-flex lr-sub"><input type="checkbox" id="lr-capture" disabled>允许配套写作 Skill 将本项目聊天中的明确纠正整理为待确认建议，不读取聊天历史</label>'+
     '<div class="lr-bar lr-flex" id="lr-tabs"></div><div class="lr-flex"><input id="lr-search" type="search" placeholder="查找规则或来源" aria-label="查找规则或来源">'+
     '<select id="lr-kind" aria-label="经验分类">'+options(["全部分类"].concat(kinds))+'</select>'+
@@ -428,7 +428,15 @@ if (LIVE && !DATA.share_mode) openLearning = (function () {
     } catch (_) { el("error").textContent="未能连接看板。文字已保留在这里。"; }
     finally { e.submitter.disabled=false; }
   };
-  return ()=>{
+  return options=>{
+    if (options?.comment) {
+      mode=1;
+      el("search").value=options.comment.body.split(/\r?\n/)[0].slice(0,36);
+    } else if(options?.rules) {
+      mode=0;
+      el("kind").selectedIndex=el("status").selectedIndex=0;
+      el("search").value="";
+    }
     history.replaceState(null,"",mode===4?"#venue-compare":"#learning");
     return load();
   };

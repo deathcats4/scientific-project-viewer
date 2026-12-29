@@ -4057,6 +4057,7 @@
         }
         var langHtml = langBtns.length ? '<div class="seg">' + langBtns.join("") + "</div>" : "";
         if (!ms.is_readonly) langHtml += scopeButton("document","全文批注");
+        if (openResearch && !ms.is_readonly) langHtml += '<button type="button" class="btn-ghost" data-study="chapter">本章依据</button>';
         var searchHtml =
           '<span class="reader-search-wrap">' +
             '<input type="search" class="reader-search-input" id="reader-search" placeholder="检索 (/ 聚焦)" value="' + esc(state.readerQuery) + '">' +
@@ -5554,10 +5555,13 @@
         document.getElementById("btn-open-export").style.display = ms && ms.is_readonly ? "none" : "";
       }
 
-      function switchView(viewName) {
+      function switchView(viewName, options) {
         if (state.view === "timeline" && viewName !== "timeline") {
           state.customDiffSeq += 1;
           document.getElementById("tl-compare-status").textContent = "";
+        }
+        if (openResearch && viewName !== "research" && /^#research(\/|$)/.test(location.hash)) {
+          history.replaceState(null, "", location.pathname + location.search);
         }
         if (state.view === "overview" && viewName !== "overview" && location.hash === "#overview") {
           history.replaceState(null, "", location.pathname + location.search);
@@ -5573,8 +5577,9 @@
         document.getElementById("btn-toggle-rail").style.display = (viewName === "review" || viewName === "figures") ? "" : "none";
         if (viewName === "figures") renderFiguresView();
         else if (viewName === "overview" && openOverview) openOverview();
+        else if (viewName === "research" && openResearch) openResearch();
         else if (viewName === "venue" && openVenue) openVenue();
-        else if (viewName === "learning" && openLearning) openLearning();
+        else if (viewName === "learning" && openLearning) openLearning(options);
         else if (viewName === "timeline") renderTimelineView();
         else if (viewName === "files") renderFilesView();
       }
@@ -7066,7 +7071,7 @@
       }
 
       // Boot
-      var openLearning, openVenue, openOverview;
+      var openLearning, openVenue, openOverview, openResearch;
       /*SPV_LEARNING*/
       initTopbar();
       var initMs = currentMs();
@@ -7087,6 +7092,7 @@
       if (LIVE) {
         loadLiveComments().finally(function () {
           restoreDrafts();
+          if (openResearch && /^#research(\/|$)/.test(location.hash) && state.view === "review") switchView("research");
           if (openOverview && location.hash === "#overview" && state.view === "review") switchView("overview");
           if (openVenue && location.hash === "#venue" && state.view === "review") switchView("venue");
           if (openLearning && ["#learning","#venue-compare"].includes(location.hash) && state.view === "review") switchView("learning");
