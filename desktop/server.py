@@ -113,6 +113,7 @@ def create_desktop_server(
                 self.close_connection = True
             self.send_response(code)
             self.send_header("Content-Type", content_type)
+            self.send_header("Content-Security-Policy", "frame-ancestors 'none'")
             self.send_header("Content-Length", str(len(body)))
             self.send_header("Cache-Control", "no-store")
             self.send_header("X-Content-Type-Options", "nosniff")
@@ -269,4 +270,5 @@ def create_desktop_server(
         allow_reuse_address = True
 
     server = ReuseThreadingHTTPServer(("127.0.0.1", port), Handler)
+    manager.desktop_origin = f"http://127.0.0.1:{server.server_port}"
     return server, csrf_token

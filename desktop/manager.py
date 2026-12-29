@@ -122,6 +122,7 @@ class DesktopProjectManager:
         self.startup_timeout_sec = max(2.0, float(startup_timeout_sec))
 
         self._lock = threading.RLock()
+        self.desktop_origin = ""
         self._switch_seq = 0
         self._owned_procs: dict[int, subprocess.Popen[str]] = {}
         self._active_proc: subprocess.Popen[str] | None = None
@@ -529,6 +530,7 @@ class DesktopProjectManager:
             "0",
         ]
         env = os.environ.copy()
+        env["SPV_DESKTOP_ORIGIN"] = self.desktop_origin
         env["PYTHONUTF8"] = "1"
         env["PYTHONUNBUFFERED"] = "1"
         creationflags = getattr(subprocess, "CREATE_NO_WINDOW", 0) if os.name == "nt" else 0

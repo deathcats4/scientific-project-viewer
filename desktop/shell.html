@@ -961,6 +961,7 @@
             <button type="button" class="chip" data-inbox-filter="comment">批注</button>
             <button type="button" class="chip" data-inbox-filter="stale">待核对</button>
             <button type="button" class="chip" data-inbox-filter="decision">待决</button>
+            <button type="button" class="chip" data-inbox-filter="legacy">旧版</button>
           </div>
           <div class="drawer-list" id="inbox-list"></div>
         </aside>
@@ -1285,7 +1286,7 @@
           listEl.appendChild(empty);
           return;
         }
-        var kindLabels = { draft: "未提交草稿", comment: "待处理批注", stale: "位置待核对", decision: "待决事项" };
+        var kindLabels = { draft: "未提交草稿", comment: "待处理批注", stale: "位置待核对", decision: "待决事项", legacy: "旧版批注" };
         items.forEach(function (it) {
           var btn = document.createElement("button");
           btn.type = "button";
@@ -1296,7 +1297,8 @@
               view: it.view || "review",
               sectionId: it.sectionId || "",
               figLabel: it.figLabel || "",
-              openDrafts: it.kind === "draft" && !it.sectionId && !it.figLabel
+              inboxKind: it.kind,
+              inboxId: it.id
             });
           });
           var head = document.createElement("div");

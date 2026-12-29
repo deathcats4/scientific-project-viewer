@@ -17,6 +17,7 @@ import http.server
 import json
 import mimetypes
 import os
+import re
 import secrets
 import tempfile
 import threading
@@ -257,6 +258,12 @@ def compute_cheap_fingerprint(
     return hasher.hexdigest()[:16]
 
 
+def desktop_origin() -> str:
+    origin = os.environ.get("SPV_DESKTOP_ORIGIN", "")
+    match = re.fullmatch(r"http://127\.0\.0\.1:([1-9][0-9]{0,4})", origin)
+    return origin if match and int(match[1]) <= 65535 else ""
+
+
 class LiveWorkbenchState:
     def __init__(
         self,
@@ -357,6 +364,7 @@ class LiveWorkbenchState:
                         if isinstance(ap, Path) and is_path_within(ap, self.root):
                             asset_reg[str(aid)] = (ap.resolve(), str(variant))
             payload["live"] = {
+                "desktop_origin": desktop_origin(),
                 "enabled": True,
                 "rev_token": fp_latest,
                 "inbox_path": str(self.inbox_path),
@@ -623,6 +631,7 @@ def create_live_server(state: LiveWorkbenchState, port: int = 0) -> http.server.
             self.send_header("Content-Length", str(len(body)))
             self.send_header("Cache-Control", "no-store")
             self.send_header("X-Content-Type-Options", "nosniff")
+            self.send_header("Content-Security-Policy", "frame-ancestors " + (desktop_origin() or "'none'"))
             if close:
                 self.send_header("Connection", "close")
             if etag:

@@ -95,6 +95,9 @@ class TestDesktopA1(unittest.TestCase):
                 code, st = _http_json(f"{base}/api/desktop/state")
                 self.assertEqual(code, 200)
                 self.assertEqual(st["session"]["status"], "idle")
+                self.assertEqual(mgr.desktop_origin, base)
+                with urllib.request.urlopen(base, timeout=5) as response:
+                    self.assertEqual(response.headers["Content-Security-Policy"], "frame-ancestors 'none'")
 
                 # Missing CSRF token -> 403
                 code, _ = _http_json(
@@ -219,6 +222,9 @@ class TestDesktopA1(unittest.TestCase):
                 # Fetch live state & force rescan (?force=1)
                 code, payload_a = _http_json(f"{url_a}/api/state?force=1")
                 self.assertEqual(code, 200)
+                self.assertFalse(payload_a["live"]["desktop_origin"])
+                with urllib.request.urlopen(url_a, timeout=5) as response:
+                    self.assertEqual(response.headers["Content-Security-Policy"], "frame-ancestors 'none'")
                 csrf_a = payload_a["live"]["csrf_token"]
                 ms_a = payload_a["manuscripts"][0]
                 sec_a = ms_a["sections"][0]

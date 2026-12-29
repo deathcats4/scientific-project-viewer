@@ -2688,6 +2688,7 @@
       var PREFS_KEY = "spv_prefs_v1_" + DATA.project_id;
       var INTENTS = ["重写", "去AI味", "核实数据", "删减", "补证据", "调图"];
       var LIVE = DATA.live && DATA.live.enabled ? DATA.live : null;
+      var desktopOrigin = LIVE && window.parent !== window && LIVE.desktop_origin;
       var FONT_STEPS = [13.5, 15, 16.5, 18];
 
       function loadPrefs() {
@@ -3634,7 +3635,9 @@
         if (!d) return;
         var figIdx = DATA.figures.findIndex(f => f.label === d.figure && f.rel_path === d.file);
         var ms = DATA.manuscripts.find(m => m.curr_rel === d.file);
+        if (ms && state.customDiffByLang[ms.lang]?.is_readonly) delete state.customDiffByLang[ms.lang];
         if (d.target_type === "figure" ? figIdx < 0 || changedFigure(d) : !ms || staleAnchor(d,resolveMsBaseline(ms))) {
+          showDraftList();
           draftNotice("稿件或图件已变化，请在草稿列表核对并复制原意见。");
           return;
         }
@@ -3917,14 +3920,16 @@
         var pendingComments = [];
         var staleCount = 0;
         (state.comments || []).forEach(function (c) {
-          var isApplied = !!(resMap[c.id] && resMap[c.id].resolution === "applied");
-          if (isApplied) return;
-          var isStale = !!(ms && c.target_type !== "figure" && c.target_type !== "document" && staleAnchor(c, ms));
+          var resolution = resMap[c.comment_id]?.resolution;
+          if (!pendingComment(c) && resolution !== "needs_confirm") return;
+          var legacy = isLegacyComment(c);
+          var isStale = !legacy && !!exportAnchor(c).needs_review;
+          var prefix = {partial:"部分执行 · ", needs_confirm:"待确认 · "}[resolution] || "";
           if (isStale) staleCount += 1;
           pendingComments.push({
-            kind: isStale ? "stale" : "comment",
-            id: c.id || "",
-            title: c.figure ? ("图件 " + c.figure) : (c.section_title || (c.target_type === "document" ? "全文批注" : "正文批注")),
+            kind: legacy ? "legacy" : isStale ? "stale" : "comment",
+            id: c.comment_id,
+            title: prefix + (c.file ? c.file + " · " : "") + (c.figure || c.section_heading || (c.target_type === "document" ? "全文批注" : "正文批注")),
             preview: String(c.body || "").replace(/\s+/g, " ").slice(0, 90),
             view: c.target_type === "figure" ? "figures" : "review",
             sectionId: c.section_id || "",
@@ -3938,14 +3943,14 @@
           draftItems.push({
             kind: "draft",
             id: String(key),
-            title: d.figure ? ("草稿 · " + d.figure) : ("草稿 · " + (d.section_title || "未提交批注")),
+            title: "草稿 · " + (d.figure || d.section_heading || d.file || "未提交批注"),
             preview: String(d.body || "").replace(/\s+/g, " ").slice(0, 90),
             view: d.figure ? "figures" : "review",
             sectionId: d.section_id || "",
             figLabel: d.figure || ""
           });
         });
-        var decisionItems = (DATA.decisions || []).slice(0, 12).map(function (d, idx) {
+        var decisionItems = (DATA.decisions || []).map(function (d, idx) {
           return {
             kind: "decision",
             id: "dec-" + idx,
@@ -3956,7 +3961,7 @@
             figLabel: ""
           };
         });
-        var inboxItems = draftItems.concat(pendingComments.slice(0, 30), decisionItems).slice(0, 50);
+        var inboxItems = draftItems.concat(pendingComments, decisionItems);
         return {
           type: "spv-workbench-ready",
           projectId: DATA.project_id || "",
@@ -3998,11 +4003,11 @@
 
       var desktopMetaTimer = null;
       function postDesktopMeta(immediate) {
-        if (!LIVE || !window.parent || window.parent === window) return;
+        if (!desktopOrigin) return;
         var send = function () {
           desktopMetaTimer = null;
           try {
-            window.parent.postMessage(currentDesktopMeta(), "*");
+            window.parent.postMessage(currentDesktopMeta(), desktopOrigin);
           } catch (_) {}
         };
         if (immediate) {
@@ -5560,7 +5565,7 @@
               .replace(/\^\{([^}]{1,10})\}/g, "<sup>$1</sup>")
               .replace(/_\{([^}]{1,10})\}/g, "<sub>$1</sub>");
             rightParts.push(
-              '<div class="state-row"><div class="state-title">0' + (idx + 1) + (d.title ? " · " + esc(d.title) : "") + "</div><div>" + body + "</div></div>"
+              '<div id="dec-' + idx + '" class="state-row"><div class="state-title">0' + (idx + 1) + (d.title ? " · " + esc(d.title) : "") + "</div><div>" + body + "</div></div>"
             );
           });
           rightParts.push("</div>");
@@ -5728,14 +5733,15 @@
           DATA.comment_results?.[c.comment_id]?.resolution !== "applied").length;
       }
 
+      function pendingComment(c) {
+        var result = (DATA.comment_results || {})[c.comment_id];
+        return !result || result.resolution === "partial";
+      }
+
       function getExportableComments() {
         var active = state.comments.filter(commentMatchesCurrentProject);
         if (!state.exportPendingOnly) return active;
-        var results = DATA.comment_results || {};
-        return active.filter(function (c) {
-          var r = results[c.comment_id];
-          return !r || r.resolution === "partial";
-        });
+        return active.filter(pendingComment);
       }
 
       function refreshExportPreview() {
@@ -6207,18 +6213,52 @@
         ev.returnValue = "";
       });
 
-      if (LIVE && window.parent && window.parent !== window) {
+      function openInboxComment(id) {
+        var c = state.comments.find(item => item.comment_id === id);
+        if (!c) return postDesktopMeta(true);
+        var legacy = isLegacyComment(c);
+        state.cmtFilterSecOnly = state.cmtHideApplied = false;
+        state.scopeFilter = "";
+        if (!legacy && c.target_type === "figure") {
+          gotoFigureStudio(c.figure);
+        } else {
+          if (!legacy) {
+            state.lang = DATA.manuscripts.find(m => m.curr_rel === c.file).lang;
+            if (state.customDiffByLang[state.lang]?.is_readonly) delete state.customDiffByLang[state.lang];
+            state.activeSectionId = exportAnchor(c).needs_review ? null : c.section_id;
+            state.onlyChanged = state.onlyMeasurements = false;
+          }
+          switchView("review");
+          renderReaderBar(); renderOutline(); renderPaperStream(); renderInspector();
+          if (!legacy && !exportAnchor(c).needs_review) goToAnchor(c, 0);
+        }
+        if (!state.railOpen) document.getElementById("btn-toggle-rail").click();
+        var card = findElByAttrs(document, ".view-pane.is-active [data-del-cmt]", [["data-del-cmt",id]])?.closest(".cmt-card");
+        if (card) {
+          var details = card.closest("details");
+          if (details) details.open = true;
+          card.scrollIntoView({block:"center"});
+          card.animate([{backgroundColor:"#f7dc93"},{backgroundColor:"transparent"}],{duration:1600});
+        }
+      }
+
+      if (desktopOrigin) {
         window.addEventListener("message", function (ev) {
-          if (ev.source !== window.parent || !ev.data || typeof ev.data !== "object") return;
+          if (ev.origin !== desktopOrigin || ev.source !== window.parent || !ev.data || typeof ev.data !== "object") return;
           var msg = ev.data;
           if (msg.type === "spv-desktop-ping") {
             postDesktopMeta(true);
           } else if (msg.type === "spv-desktop-navigate") {
+            if (msg.inboxKind === "draft") return openDraft(msg.inboxId);
+            if (["comment","legacy","stale"].includes(msg.inboxKind)) return openInboxComment(msg.inboxId);
             var targetView = String(msg.view || "review");
             if (msg.figLabel) {
               gotoFigureStudio(String(msg.figLabel));
             } else {
               switchView(targetView);
+              if (msg.inboxKind === "decision") {
+                document.getElementById(msg.inboxId)?.scrollIntoView({block:"center"});
+              }
               if (targetView === "review" && msg.sectionId) {
                 var secId = String(msg.sectionId);
                 state.activeSectionId = secId;
@@ -6230,9 +6270,6 @@
                 });
               }
             }
-            if (msg.openDrafts && typeof openDraftList === "function") {
-              openDraftList();
-            }
           } else if (msg.type === "spv-desktop-flush") {
             flushDraftsAwait().then(function (ok) {
               desktopSwitchApproved = !!(ok && !state.savingDraft && !state.syncInFlight && !state.syncPending);
@@ -6243,7 +6280,7 @@
                 ok: ok,
                 draftCount: meta.draftCount,
                 activeManuscript: meta.activeManuscript
-              }, "*");
+              }, desktopOrigin);
             });
           } else if (msg.type === "spv-desktop-rescan") {
             fetch("/api/state?force=1", { cache: "no-store" })
@@ -6260,7 +6297,7 @@
                   ok: true,
                   anchorStatus: anchorStatus,
                   activeManuscript: meta.activeManuscript
-                }, "*");
+                }, desktopOrigin);
               })
               .catch(function (err) {
                 window.parent.postMessage({
@@ -6268,18 +6305,18 @@
                   reqId: msg.reqId || "",
                   ok: false,
                   error: String(err && err.message || "rescan_failed")
-                }, "*");
+                }, desktopOrigin);
               });
           }
         });
       }
 
-      if (LIVE && window.parent && window.parent !== window) {
+      if (desktopOrigin) {
         document.addEventListener("keydown", function (ev) {
           if ((ev.ctrlKey || ev.metaKey) && !ev.altKey && String(ev.key || "").toLowerCase() === "k") {
             ev.preventDefault();
             try {
-              window.parent.postMessage({ type: "spv-desktop-open-palette" }, "*");
+              window.parent.postMessage({ type: "spv-desktop-open-palette" }, desktopOrigin);
             } catch (_) {}
           }
         });
