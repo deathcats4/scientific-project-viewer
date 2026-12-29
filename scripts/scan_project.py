@@ -4868,6 +4868,435 @@ def compute_arbitrary_diff_payload(
     }
 
 
+def _short_milestone_label(raw_title: str, tag: str, is_first: bool, is_last: bool) -> str:
+    if is_last:
+        return "现行稿"
+    if is_first:
+        return "初稿"
+    t = re.sub(r"^v\d{1,3}\s*[-–—·:：]?\s*", "", (raw_title or "").strip(), flags=re.IGNORECASE)
+    t = re.sub(r"（[^）]*）|\([^)]*\)|《[^》]*》", "", t).strip(" ·—–-:：")
+    # Strip generic noise prefixes to reveal real phase meaning
+    t = re.sub(r"^(?:第\s*\d+\s*轮|同步|全稿|中文|英文|审阅稿|投稿稿|稿件)\s*", "", t).strip()
+    if t and len(t) <= 10:
+        return t
+    if t:
+        return t[:9] + "…"
+    return tag or "阶段稿"
+
+
+def _chapter_num_prefix(heading: str) -> str:
+    m = re.match(r"^\s*(?:§\s*)?(\d{1,2})(?:\.\d+)*\b", heading or "")
+    return m.group(1) if m else ""
+
+
+def _chapter_semantic_kind(heading: str) -> str:
+    h = (heading or "").strip()
+    low = h.lower()
+    if re.search(r"参考文献|references\b", low):
+        return "refs"
+    if re.search(r"结论|conclusions?\b", low):
+        return "conclusion"
+    if re.search(r"讨论|discussion\b", low):
+        return "discussion"
+    if re.search(r"结果|results?\b", low):
+        return "results"
+    if re.search(r"样品|方法|实验|materials?\b|methods?\b", low):
+        return "methods"
+    if re.search(r"地质背景|研究区|geological\s+setting|study\s+area", low):
+        return "setting"
+    if re.search(r"引言|前言|绪论|introduction\b", low):
+        return "intro"
+    if re.search(r"abstract\b|english\s+title", low):
+        return "en_abs"
+    if re.search(r"摘要", low):
+        return "zh_abs"
+    return ""
+
+
+def _display_chapter_name(heading: str, idx: int) -> str:
+    h = (heading or "").strip()
+    if not h:
+        return f"章节 {idx + 1}"
+    low = h.lower()
+    if re.search(r"参考文献|references\b", low):
+        return "参考文献"
+    if idx == 0 and len(h) > 18 and not _chapter_num_prefix(h):
+        return "标题与摘要"
+    if idx == 1 and re.match(r"^[A-Za-z]", h) and not _chapter_num_prefix(h):
+        return "英文标题与摘要"
+    return h[:18] + ("…" if len(h) > 18 else "")
+
+
+def build_evolution_heatmap(
+    model: dict[str, Any],
+    ver_titles: dict[str, str],
+    history: dict[str, Any],
+    figures_payload: list[dict[str, Any]],
+) -> dict[str, Any] | None:
+    """Build a real section-by-stage evolution heatmap from actual manuscript snapshots."""
+    diffs = model.get("diffs") or []
+    if not diffs:
+        return None
+    primary_diff = diffs[0]
+    lang = primary_diff.lang
+    all_vers: list[FileEntry] = list(model.get("all_versions_by_lang", {}).get(lang, []))
+    if len(all_vers) < 2:
+        return None
+
+    # Sort chronologically (oldest -> newest)
+    chron = sorted(
+        all_vers,
+        key=lambda e: (e.version if e.version is not None else -1, e.mtime, e.name),
+    )
+    # Ensure current active manuscript is the final node
+    curr_idx = next((i for i, e in enumerate(chron) if e.rel_path == primary_diff.curr_rel), len(chron) - 1)
+    if curr_idx != len(chron) - 1:
+        curr_e = chron.pop(curr_idx)
+        chron.append(curr_e)
+
+    # Index milestone metadata from timeline for smarter milestone picking
+    tl_by_ver: dict[str, dict[str, Any]] = {}
+    for t in history.get("timeline") or []:
+        vk = (t.get("version") or "").lower()
+        if vk and vk != "—" and vk not in tl_by_ver:
+            tl_by_ver[vk] = t
+
+    max_nodes = 6  # yields up to 5 clean stage columns
+    if len(chron) <= max_nodes:
+        picked = chron
+    else:
+        # Exclude the immediate predecessor when we have plenty of versions so the final stage spans a meaningful phase
+        trim_tail = 2 if len(chron) >= 16 else 1
+        mid = chron[1:-trim_tail]
+        buckets = max_nodes - 2
+        # Score middle versions by high-value milestone tags (导师/盲审/审稿) + file size jump
+        scores: list[float] = []
+        for idx_m, e in enumerate(mid):
+            prev_e = chron[idx_m]
+            size_jump = abs(e.size - prev_e.size) / max(prev_e.size, 1)
+            sc = min(size_jump * 4.0, 3.0)
+            vk = f"v{e.version}" if e.version is not None else ""
+            tl_item = tl_by_ver.get(vk)
+            if tl_item:
+                tag = tl_item.get("tag") or ""
+                title_desc = (tl_item.get("title") or "") + " " + (tl_item.get("summary") or "")
+                if tag in {"导师意见", "审稿整改"} or any(k in title_desc for k in ("导师", "盲审", "审稿", "返修")):
+                    sc += 8.0
+                elif tag in {"数据与口径", "引文与投稿"}:
+                    sc += 3.5
+                elif tag in {"结构精简", "图件重绘"}:
+                    sc += 2.0
+                else:
+                    sc += 1.0
+            scores.append(sc)
+        chosen_mid: list[FileEntry] = []
+        step = len(mid) / float(buckets)
+        for bi in range(buckets):
+            lo = int(round(bi * step))
+            hi = max(lo + 1, int(round((bi + 1) * step)))
+            best_i = max(range(lo, min(hi, len(mid))), key=lambda k: (scores[k], k))
+            chosen_mid.append(mid[best_i])
+        picked = [chron[0]] + chosen_mid + [chron[-1]]
+
+    # Deduplicate while preserving chronological order
+    uniq_picked: list[FileEntry] = []
+    seen_rels: set[str] = set()
+    for e in picked:
+        if e.rel_path not in seen_rels:
+            seen_rels.add(e.rel_path)
+            uniq_picked.append(e)
+    if len(uniq_picked) < 2:
+        return None
+
+    root_path = Path(model["root"])
+    cleaned_texts: list[str | None] = []
+    for e in uniq_picked:
+        raw = read_manuscript_text(root_path, e.abs_path)
+        if raw is None:
+            cleaned_texts.append(None)
+        elif e.ext == ".tex":
+            cleaned_texts.append(clean_tex_source(raw))
+        elif e.ext == ".md":
+            cleaned_texts.append(clean_md_for_review(raw))
+        else:
+            cleaned_texts.append(raw)
+
+    # Filter out unreadable snapshots
+    valid_pairs = [(e, txt) for e, txt in zip(uniq_picked, cleaned_texts) if txt is not None]
+    if len(valid_pairs) < 2:
+        return None
+    picked_entries = [p[0] for p in valid_pairs]
+    picked_texts = [p[1] for p in valid_pairs]
+
+    # Build top-level chapter buckets from active manuscript sections
+    curr_secs = primary_diff.sections
+    if not curr_secs:
+        return None
+    min_lvl = min((s.level for s in curr_secs), default=1)
+    rows_meta: list[dict[str, Any]] = []
+    for s in curr_secs:
+        if s.level == min_lvl or not rows_meta:
+            rows_meta.append(
+                {
+                    "id": f"hm-r-{len(rows_meta)}",
+                    "sec_id": s.section_id,
+                    "sec_key": s.section_key,
+                    "heading": s.heading,
+                    "label": _display_chapter_name(s.heading, len(rows_meta)),
+                    "num_prefix": _chapter_num_prefix(s.heading),
+                    "sem_kind": _chapter_semantic_kind(s.heading),
+                    "sub_keys": {s.section_key},
+                }
+            )
+        else:
+            rows_meta[-1]["sub_keys"].add(s.section_key)
+
+    # Keep vertical rows crisp (cap to 10 by merging trailing tiny rows if needed)
+    if len(rows_meta) > 10:
+        rows_meta = rows_meta[:9] + [
+            {
+                "id": "hm-r-9",
+                "sec_id": rows_meta[9]["sec_id"],
+                "sec_key": rows_meta[9]["sec_key"],
+                "heading": "其余章节",
+                "label": "其余章节",
+                "num_prefix": "",
+                "sem_kind": "",
+                "sub_keys": set().union(*(r["sub_keys"] for r in rows_meta[9:])),
+            }
+        ]
+
+    def match_row_idx(sec: DiffSection) -> int:
+        for i, rm in enumerate(rows_meta):
+            if sec.section_key in rm["sub_keys"]:
+                return i
+        np = _chapter_num_prefix(sec.heading)
+        if np:
+            for i, rm in enumerate(rows_meta):
+                if rm["num_prefix"] == np:
+                    return i
+        sk = _chapter_semantic_kind(sec.heading)
+        if sk:
+            for i, rm in enumerate(rows_meta):
+                if rm["sem_kind"] == sk:
+                    return i
+        # Fallback: first non-ref row or last row
+        return 0
+
+    nodes_out: list[dict[str, Any]] = []
+    for i, e in enumerate(picked_entries):
+        v_lbl = f"v{e.version}" if e.version is not None else e.stem[:12]
+        tl_it = tl_by_ver.get(v_lbl.lower()) or {}
+        raw_t = ver_titles.get(v_lbl.lower(), "") or tl_it.get("title", "")
+        tag = tl_it.get("tag", "")
+        nodes_out.append(
+            {
+                "ver": v_lbl,
+                "ver_num": e.version if e.version is not None else -1,
+                "rel_path": e.rel_path,
+                "date": format_mtime(e.mtime)[:10],
+                "short": _short_milestone_label(raw_t, tag, i == 0, i == len(picked_entries) - 1),
+                "is_current": i == len(picked_entries) - 1,
+            }
+        )
+
+    stages_out: list[dict[str, Any]] = []
+    # Matrix cells: rows x stages
+    cells_by_row: list[list[dict[str, Any]]] = [[] for _ in rows_meta]
+
+    for si in range(len(picked_entries) - 1):
+        e_from, e_to = picked_entries[si], picked_entries[si + 1]
+        n_from, n_to = nodes_out[si], nodes_out[si + 1]
+        d_secs = compute_document_sections(picked_texts[si], picked_texts[si + 1])
+
+        # Accumulate stats per top-level chapter bucket
+        agg = [
+            {"added": 0, "deleted": 0, "changed_paras": 0, "meas": 0, "samples": []}
+            for _ in rows_meta
+        ]
+        # Attach child headings to preceding matched top-level heading inside diff
+        last_bucket = 0
+        for ds in d_secs:
+            if ds.level == min_lvl or _chapter_num_prefix(ds.heading) or _chapter_semantic_kind(ds.heading):
+                b_idx = match_row_idx(ds)
+                last_bucket = b_idx
+            else:
+                b_idx = last_bucket
+            slot = agg[b_idx]
+            slot["added"] += ds.added_units
+            slot["deleted"] += ds.deleted_units
+            for p in ds.paragraphs:
+                if p.kind == "equal":
+                    continue
+                slot["changed_paras"] += 1
+                slot["meas"] += len(p.measurement_changes or [])
+                weight = len(p.plain_text or "") + (40 if p.measurement_changes else 0)
+                if p.html_content and len(p.html_content) <= 2800:
+                    slot["samples"].append((weight, ds.heading, p.kind, p.html_content))
+
+        tl_to = tl_by_ver.get(n_to["ver"].lower()) or {}
+        stage_reason = tl_to.get("summary") or tl_to.get("title") or ""
+        stages_out.append(
+            {
+                "id": f"st-{si}",
+                "from_ver": n_from["ver"],
+                "to_ver": n_to["ver"],
+                "from_rel": e_from.rel_path,
+                "to_rel": e_to.rel_path,
+                "pair_label": f"{n_from['ver']} → {n_to['ver']}",
+                "sub": n_to["short"],
+                "date": n_to["date"],
+                "reason": stage_reason[:120],
+                "total_added": sum(a["added"] for a in agg),
+                "total_deleted": sum(a["deleted"] for a in agg),
+            }
+        )
+
+        for ri, slot in enumerate(agg):
+            total_chg = slot["added"] + slot["deleted"]
+            if total_chg == 0 and slot["changed_paras"] == 0:
+                sub_lbl = "—"
+            else:
+                sub_lbl = f"+{slot['added']}/-{slot['deleted']}" if total_chg else f"{slot['changed_paras']}段"
+            if slot["meas"] > 0 and (total_chg > 0 or slot["changed_paras"] > 0):
+                sub_lbl += f" · {slot['meas']}数"
+
+            slot["samples"].sort(key=lambda x: x[0], reverse=True)
+            top_samples = [
+                {"heading": h_txt, "kind": k_txt, "diff_html": d_html}
+                for _, h_txt, k_txt, d_html in slot["samples"][:3]
+            ]
+            cells_by_row[ri].append(
+                {
+                    "lvl": 0,
+                    "main": "未动",
+                    "sub": sub_lbl,
+                    "added": slot["added"],
+                    "deleted": slot["deleted"],
+                    "changed_paras": slot["changed_paras"],
+                    "meas": slot["meas"],
+                    "samples": top_samples,
+                }
+            )
+
+    # Adaptive relative heat tiers across all non-zero text cells so major rewrites stand out cleanly
+    non_zero_totals = sorted(
+        (c["added"] + c["deleted"])
+        for row_cells in cells_by_row
+        for c in row_cells
+        if (c["added"] + c["deleted"]) > 0 or c["changed_paras"] > 0
+    )
+    if non_zero_totals:
+        q35 = non_zero_totals[int((len(non_zero_totals) - 1) * 0.35)]
+        q75 = non_zero_totals[int((len(non_zero_totals) - 1) * 0.75)]
+        t_med = max(120, q35)
+        t_high = max(450, q75)
+    else:
+        t_med, t_high = 120, 450
+    for row_cells in cells_by_row:
+        for c in row_cells:
+            tot = c["added"] + c["deleted"]
+            if tot == 0 and c["changed_paras"] == 0:
+                c["lvl"], c["main"] = 0, "未动"
+            elif tot >= t_high:
+                c["lvl"], c["main"] = 3, "大改"
+            elif tot >= t_med:
+                c["lvl"], c["main"] = 2, "较大幅"
+            else:
+                c["lvl"], c["main"] = 1, "微调"
+
+    rows_out = [
+        {
+            "id": rm["id"],
+            "sec_id": rm["sec_id"],
+            "sec_key": rm["sec_key"],
+            "label": rm["label"],
+            "heading": rm["heading"],
+            "is_figure_row": False,
+            "cells": cells_by_row[i],
+        }
+        for i, rm in enumerate(rows_meta)
+    ]
+
+    # Append a real "图件更新" row if figures have version tags or per-figure history
+    if figures_payload:
+        fig_cells: list[dict[str, Any]] = []
+        any_fig_hit = False
+        for si, st in enumerate(stages_out):
+            v_lo = nodes_out[si]["ver_num"]
+            v_hi = nodes_out[si + 1]["ver_num"]
+            hit_figs: list[dict[str, str]] = []
+            for fp in figures_payload:
+                matched_detail = ""
+                for h_it in fp.get("history") or []:
+                    mv = _FIG_VER_NUM_RE.search(str(h_it.get("version") or ""))
+                    if mv and v_lo >= 0 and v_hi >= 0:
+                        hv = int(mv.group(1))
+                        if v_lo < hv <= v_hi:
+                            matched_detail = str(h_it.get("detail") or "")
+                            break
+                if not matched_detail:
+                    # Also check figure filename / archived version tags falling in (v_lo, v_hi]
+                    all_vnames = [fp.get("name") or ""] + [v.get("label") or "" for v in fp.get("versions") or []]
+                    for vn in all_vnames:
+                        mv = _FIG_VER_NUM_RE.search(vn)
+                        if mv and v_lo >= 0 and v_hi >= 0 and v_lo < int(mv.group(1)) <= v_hi:
+                            matched_detail = f"更新至 v{int(mv.group(1))}"
+                            break
+                if matched_detail:
+                    hit_figs.append({"label": fp["label"], "detail": matched_detail})
+            if hit_figs:
+                any_fig_hit = True
+                lbls = ", ".join(x["label"] for x in hit_figs[:3]) + ("…" if len(hit_figs) > 3 else "")
+                fig_cells.append(
+                    {
+                        "lvl": 4,
+                        "main": f"{len(hit_figs)} 幅更新",
+                        "sub": lbls,
+                        "added": 0,
+                        "deleted": 0,
+                        "changed_paras": 0,
+                        "meas": 0,
+                        "samples": [],
+                        "figure_hits": hit_figs,
+                    }
+                )
+            else:
+                fig_cells.append(
+                    {
+                        "lvl": 0,
+                        "main": "未动",
+                        "sub": "—",
+                        "added": 0,
+                        "deleted": 0,
+                        "changed_paras": 0,
+                        "meas": 0,
+                        "samples": [],
+                        "figure_hits": [],
+                    }
+                )
+        if any_fig_hit:
+            rows_out.append(
+                {
+                    "id": "hm-r-figs",
+                    "sec_id": "",
+                    "sec_key": "",
+                    "label": f"图件 ({len(figures_payload)})",
+                    "heading": "图件版本更新",
+                    "is_figure_row": True,
+                    "cells": fig_cells,
+                }
+            )
+
+    return {
+        "lang": lang,
+        "total_versions": len(chron),
+        "nodes": nodes_out,
+        "stages": stages_out,
+        "rows": rows_out,
+    }
+
+
 def _build_timeline_payload(
     timeline: list[dict[str, Any]],
     manuscripts: list[dict[str, Any]],
@@ -5218,6 +5647,9 @@ def build_workbench_payload(
         "diagnostics": share_diag if share_mode else raw_diag,
         "manuscripts": manuscripts_payload,
         "figures": figures_payload,
+        "evolution_heatmap": None if share_mode else build_evolution_heatmap(
+            model, ver_titles, history, figures_payload,
+        ),
         "timeline": [] if share_mode else _build_timeline_payload(
             history.get("timeline", []), manuscripts_payload, all_vers_by_lang, Path(model["root"]), live_asset_mode,
             model.get("word_index"),

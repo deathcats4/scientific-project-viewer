@@ -2445,12 +2445,302 @@
     }
 
     .state-rail {
-      width: 360px;
+      width: 390px;
       flex-shrink: 0;
       background: var(--bg-rail);
       border-left: 1px solid var(--line);
       overflow-y: auto;
-      padding: 18px 18px 48px;
+      padding: 16px 18px 48px;
+    }
+
+    /* Evolution Heatmap Matrix (Plan 2) */
+    .tl-bar-left {
+      display: flex;
+      align-items: baseline;
+      gap: 10px;
+      min-width: 0;
+    }
+
+    .tl-bar-right {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      flex-shrink: 0;
+    }
+
+    .hm-chain {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex-wrap: wrap;
+      background: var(--bg-rail);
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      padding: 9px 12px;
+      margin-bottom: 14px;
+    }
+
+    .hm-node {
+      display: inline-flex;
+      flex-direction: column;
+      gap: 1px;
+      padding: 4px 10px;
+      border-radius: 6px;
+      border: 1px solid var(--line-strong);
+      background: var(--bg-paper);
+      min-width: 72px;
+    }
+
+    .hm-node.is-curr {
+      background: var(--accent-soft);
+      border-color: #9BB6D1;
+    }
+
+    .hm-node-ver {
+      font-family: var(--font-mono);
+      font-size: 12px;
+      font-weight: 700;
+      color: var(--accent);
+    }
+
+    .hm-node-sub {
+      font-size: 11px;
+      color: var(--ink-3);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      max-width: 118px;
+    }
+
+    .hm-arrow { color: #A1A1AA; font-size: 12px; user-select: none; }
+
+    .hm-table-wrap {
+      width: 100%;
+      overflow-x: auto;
+    }
+
+    .hm-table {
+      width: 100%;
+      min-width: 560px;
+      border-collapse: separate;
+      border-spacing: 6px;
+      table-layout: fixed;
+    }
+
+    .hm-table th {
+      font-size: 12px;
+      font-weight: 700;
+      color: var(--ink-2);
+      padding: 6px 6px;
+      text-align: center;
+      background: var(--bg-rail);
+      border: 1px solid var(--line);
+      border-radius: 6px;
+    }
+
+    .hm-table th:first-child {
+      text-align: left;
+      width: 146px;
+      padding-left: 10px;
+    }
+
+    .hm-th-sub {
+      font-weight: 400;
+      font-size: 11px;
+      color: var(--ink-3);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .hm-sec-cell {
+      font-size: 12.5px;
+      font-weight: 600;
+      color: var(--ink);
+      padding: 8px 10px;
+      background: var(--bg-rail);
+      border: 1px solid var(--line);
+      border-radius: 6px;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .hm-btn {
+      width: 100%;
+      height: 52px;
+      border-radius: 7px;
+      border: 1.5px solid transparent;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 2px;
+      padding: 4px 5px;
+      font-family: inherit;
+      font-size: 12px;
+      cursor: pointer;
+      transition: transform .08s, border-color .12s;
+    }
+
+    .hm-btn:hover:not(:disabled) {
+      transform: translateY(-1px);
+      border-color: var(--accent);
+    }
+
+    .hm-btn.is-selected {
+      border-color: var(--accent);
+      box-shadow: 0 0 0 2px rgba(30, 58, 95, 0.18);
+    }
+
+    .hm-lvl-0 { background: #F7F6F2; color: #A1A1AA; cursor: default; }
+    .hm-lvl-1 { background: #EAF2FA; color: #1E3A5F; }
+    .hm-lvl-2 { background: #C8DDF1; color: #16304F; font-weight: 600; }
+    .hm-lvl-3 { background: #1E3A5F; color: #FFFFFF; font-weight: 700; }
+    .hm-lvl-fig { background: #FEF3C7; color: #92400E; font-weight: 600; }
+
+    .hm-sub {
+      font-size: 10.5px;
+      font-family: var(--font-mono);
+      opacity: .84;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      max-width: 100%;
+    }
+
+    .hm-legend {
+      margin-top: 10px;
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      flex-wrap: wrap;
+      font-size: 11.5px;
+      color: var(--ink-3);
+    }
+
+    .hm-dot {
+      display: inline-block;
+      width: 11px;
+      height: 11px;
+      border-radius: 3px;
+      vertical-align: -1px;
+      margin-right: 4px;
+    }
+
+    .hm-detail-card {
+      background: var(--bg-paper);
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      padding: 13px 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      margin-bottom: 14px;
+    }
+
+    .hm-detail-head {
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 8px;
+    }
+
+    .hm-detail-title {
+      font-size: 14px;
+      font-weight: 700;
+      color: var(--ink);
+      line-height: 1.4;
+    }
+
+    .hm-detail-stats {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      font-size: 11.5px;
+    }
+
+    .hm-stat-chip {
+      display: inline-flex;
+      align-items: center;
+      padding: 1px 7px;
+      border-radius: 4px;
+      border: 1px solid var(--line-strong);
+      background: var(--bg-rail);
+      color: var(--ink-2);
+      font-family: var(--font-mono);
+    }
+
+    .hm-stat-chip--blue {
+      background: var(--accent-soft);
+      border-color: #BDD0E3;
+      color: var(--accent);
+      font-weight: 600;
+    }
+
+    .hm-stat-chip--amber {
+      background: var(--amber-bg);
+      border-color: #F3D18A;
+      color: var(--amber);
+      font-weight: 600;
+    }
+
+    .hm-sample-box {
+      border: 1px solid var(--line);
+      border-radius: 6px;
+      background: #FCFBF9;
+      padding: 9px 11px;
+      font-size: 12.5px;
+      line-height: 1.7;
+      color: var(--ink);
+      max-height: 220px;
+      overflow-y: auto;
+      overflow-wrap: anywhere;
+    }
+
+    .hm-sample-box del {
+      background: var(--del-bg);
+      color: var(--del-ink);
+      text-decoration: line-through;
+      padding: 0 2px;
+      border-radius: 2px;
+    }
+
+    .hm-sample-box ins {
+      background: var(--ok-bg);
+      color: var(--ok-ink);
+      text-decoration: none;
+      padding: 0 2px;
+      border-radius: 2px;
+    }
+
+    .hm-sample-head {
+      font-size: 11px;
+      font-weight: 600;
+      color: var(--ink-3);
+      margin-bottom: 4px;
+    }
+
+    .hm-fig-hit-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 7px 9px;
+      border: 1px solid var(--line);
+      border-radius: 6px;
+      background: var(--bg-rail);
+      font-size: 12px;
+    }
+
+    .tl-filter-chk {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      font-size: 12px;
+      color: var(--ink-2);
+      cursor: pointer;
+      white-space: nowrap;
     }
 
     .state-row {
@@ -3072,12 +3362,22 @@
       <aside class="fig-detail-rail" id="fig-detail-rail"></aside>
     </section>
 
-    <!-- VIEW 3: Version Timeline -->
+    <!-- VIEW 3: Version Evolution Heatmap & Timeline -->
     <section class="view-pane" id="view-timeline">
       <div class="timeline-main">
         <div class="timeline-bar">
-          <span class="insp-title" id="tl-range-label">历代版本演进</span>
-          <input type="search" class="search-input" id="tl-search" placeholder="筛选版本、图号或关键词">
+          <div class="tl-bar-left">
+            <span class="insp-title" id="tl-range-label">演进热力图</span>
+            <span class="insp-sub" id="tl-range-sub"></span>
+          </div>
+          <div class="tl-bar-right">
+            <label class="tl-filter-chk" id="tl-cmp-only-wrap" hidden><input type="checkbox" id="tl-cmp-only" checked> 仅看可对比文稿</label>
+            <input type="search" class="search-input" id="tl-search" placeholder="筛选版本、图号或关键词" hidden>
+            <div class="seg" id="tl-mode-seg" hidden>
+              <button type="button" data-tl-mode="heatmap" class="is-active">热力矩阵</button>
+              <button type="button" data-tl-mode="list">全部记录</button>
+            </div>
+          </div>
         </div>
         <div class="tl-compare-status" id="tl-compare-status" role="status"></div>
         <div class="timeline-scroll" id="timeline-scroll"></div>
@@ -3816,6 +4116,10 @@
         readerHitIdx: -1,
         exportPendingOnly: true,
         tlQuery: "",
+        tlMode: "heatmap", // "heatmap" | "list"
+        tlOnlyComparable: true,
+        hmSelRow: -1,
+        hmSelCol: -1,
         comments: LIVE ? [] : loadComments(),
         deletedCommentIds: {},
         lastConfirmedById: {},
@@ -4602,7 +4906,10 @@
         document.getElementById("tb-ver").textContent = DATA.version_tag;
         document.getElementById("tb-venue").textContent = DATA.share_mode ? ((DATA.venue ? DATA.venue + " · " : "") + "分享审阅版") : DATA.venue;
         document.getElementById("cnt-fig").textContent = DATA.figures.length ? String(DATA.figures.length) : "";
-        document.getElementById("cnt-tl").textContent = DATA.timeline.length ? String(DATA.timeline.length) : "";
+        var hmInfo = DATA.evolution_heatmap;
+        document.getElementById("cnt-tl").textContent = (hmInfo && hmInfo.stages && hmInfo.stages.length)
+          ? (hmInfo.stages.length + "阶")
+          : (DATA.timeline.length ? String(DATA.timeline.length) : "");
         updateCommentCount();
       }
 
@@ -6154,40 +6461,195 @@
       }
 
       // =====================================================================
-      // VIEW 3: Version Evolution Timeline + Settled State
+      // VIEW 3: Version Evolution Heatmap (Plan 2) + Full Records Fallback
       // =====================================================================
       function renderTimelineView() {
         var listEl = document.getElementById("timeline-scroll");
         var stateEl = document.getElementById("state-rail");
-        var q = state.tlQuery.trim().toLowerCase();
+        var lblEl = document.getElementById("tl-range-label");
+        var subEl = document.getElementById("tl-range-sub");
+        var searchEl = document.getElementById("tl-search");
+        var cmpOnlyWrap = document.getElementById("tl-cmp-only-wrap");
+        var modeSeg = document.getElementById("tl-mode-seg");
 
-        var rows = DATA.timeline.map(function (t, idx) {
-          var searchText = (t.version + " " + t.date + " " + t.title + " " + t.summary + " " + t.tag).toLowerCase();
-          if (q && searchText.indexOf(q) === -1) return "";
-          var comparison = t.comparison;
-          var tag = comparison ? "button" : "div";
-          var attrs = comparison ? ' type="button" class="tl-row tl-row--compare" data-timeline-compare="' + idx + '"' : ' class="tl-row"';
-          var label = comparison
-            ? '查看对比 · ' + (comparison.lang === "zh" ? "中文" : "英文") + ' · ' + comparison.pair_label + ' ›'
-            : (t.tag === "推测关联" && !LIVE ? "离线版未内置此对比，可在实时看板查看" : "暂无可用文稿对比");
-          return '<' + tag + attrs + '>' +
-            '<span class="tl-ver">' + esc(t.version || "—") + '</span>' +
-            '<span class="tl-date">' + esc(t.date) + '</span>' +
-            '<span>' +
-              '<span class="tl-title"><span>' + esc(t.title) + '</span><span class="' + tagClass(t.tag) + '">' + esc(t.tag) + '</span></span>' +
-              '<span class="tl-summary">' + esc(t.summary) + '</span>' +
-              '<span class="tl-compare-label">' + esc(label) + '</span>' +
-            '</span></' + tag + '>';
-        }).join("");
-        listEl.innerHTML = rows || '<div class="empty-msg">无匹配版本记录</div>';
+        var hm = DATA.evolution_heatmap;
+        var hasHm = !!(hm && hm.rows && hm.rows.length && hm.stages && hm.stages.length);
+        var activeMode = hasHm ? (state.tlMode === "list" ? "list" : "heatmap") : "list";
 
+        if (modeSeg) {
+          modeSeg.hidden = !hasHm;
+          modeSeg.querySelectorAll("[data-tl-mode]").forEach(function (b) {
+            b.classList.toggle("is-active", b.getAttribute("data-tl-mode") === activeMode);
+          });
+        }
+        if (searchEl) searchEl.hidden = activeMode === "heatmap";
+        if (cmpOnlyWrap) cmpOnlyWrap.hidden = activeMode === "heatmap";
+
+        // Pick a sensible initial non-zero cell when entering heatmap
+        if (hasHm && (state.hmSelRow < 0 || state.hmSelRow >= hm.rows.length || state.hmSelCol < 0 || state.hmSelCol >= hm.stages.length)) {
+          var bestR = 0, bestC = hm.stages.length - 1, bestScore = -1;
+          for (var ri0 = 0; ri0 < hm.rows.length; ri0++) {
+            for (var ci0 = 0; ci0 < hm.stages.length; ci0++) {
+              var c0 = hm.rows[ri0].cells[ci0];
+              if (!c0 || c0.lvl === 0) continue;
+              // Prefer latest stage & high-impact text changes
+              var sc0 = c0.lvl * 100 + ci0 * 25 + (hm.rows[ri0].is_figure_row ? -40 : 0);
+              if (sc0 > bestScore) { bestScore = sc0; bestR = ri0; bestC = ci0; }
+            }
+          }
+          state.hmSelRow = bestR;
+          state.hmSelCol = bestC;
+        }
+
+        if (activeMode === "heatmap") {
+          if (lblEl) lblEl.textContent = "演进热力图";
+          if (subEl) subEl.textContent = hm.total_versions + " 版稿件收敛为 " + hm.stages.length + " 个关键阶段";
+
+          // 1. Milestone strip
+          var chainHtml = '<div class="hm-chain">' + hm.nodes.map(function (n, ni) {
+            return (
+              '<div class="hm-node' + (n.is_current ? " is-curr" : "") + '" title="' + esc(n.rel_path + " · " + n.date) + '">' +
+                '<span class="hm-node-ver">' + esc(n.ver) + (n.is_current ? " 当前" : "") + "</span>" +
+                '<span class="hm-node-sub">' + esc(n.short) + "</span>" +
+              "</div>" +
+              (ni < hm.nodes.length - 1 ? '<span class="hm-arrow">→</span>' : "")
+            );
+          }).join("") + "</div>";
+
+          // 2. Section x Stage heatmap table
+          var thead = '<tr><th>论文章节</th>' + hm.stages.map(function (st) {
+            return '<th title="' + esc(st.from_rel + " → " + st.to_rel) + '"><div>' + esc(st.pair_label) + '</div><div class="hm-th-sub">' + esc(st.sub) + "</div></th>";
+          }).join("") + "</tr>";
+
+          var tbody = hm.rows.map(function (row, ri) {
+            return (
+              "<tr>" +
+                '<td class="hm-sec-cell" title="' + esc(row.heading) + '">' + esc(row.label) + "</td>" +
+                row.cells.map(function (cell, ci) {
+                  var cls = cell.lvl === 4 ? "hm-lvl-fig" : ("hm-lvl-" + cell.lvl);
+                  var sel = ri === state.hmSelRow && ci === state.hmSelCol ? " is-selected" : "";
+                  var dis = cell.lvl === 0 ? " disabled" : "";
+                  return (
+                    '<td><button type="button" class="hm-btn ' + cls + sel + '" data-hm-r="' + ri + '" data-hm-c="' + ci + '"' + dis + ">" +
+                      "<span>" + esc(cell.main) + '</span><span class="hm-sub">' + esc(cell.sub) + "</span>" +
+                    "</button></td>"
+                  );
+                }).join("") +
+              "</tr>"
+            );
+          }).join("");
+
+          var legend =
+            '<div class="hm-legend">' +
+              '<span><i class="hm-dot" style="background:#F7F6F2;border:1px solid #DDD"></i>未动</span>' +
+              '<span><i class="hm-dot" style="background:#EAF2FA"></i>微调</span>' +
+              '<span><i class="hm-dot" style="background:#C8DDF1"></i>较大幅</span>' +
+              '<span><i class="hm-dot" style="background:#1E3A5F"></i>大改</span>' +
+              '<span><i class="hm-dot" style="background:#FEF3C7;border:1px solid #F3D18A"></i>图件更新</span>' +
+              '<span style="margin-left:auto;color:var(--accent);font-weight:600">点任意彩色格子，右侧直接看前后句差异</span>' +
+            "</div>";
+
+          listEl.innerHTML = chainHtml + '<div class="hm-table-wrap"><table class="hm-table"><thead>' + thead + "</thead><tbody>" + tbody + "</tbody></table></div>" + legend;
+        } else {
+          if (lblEl) lblEl.textContent = "全部版本记录";
+          if (subEl) subEl.textContent = (DATA.timeline || []).length + " 条";
+          var q = state.tlQuery.trim().toLowerCase();
+          var onlyCmp = !!state.tlOnlyComparable;
+          var rows = DATA.timeline.map(function (t, idx) {
+            if (onlyCmp && !t.comparison) return "";
+            var searchText = (t.version + " " + t.date + " " + t.title + " " + t.summary + " " + t.tag).toLowerCase();
+            if (q && searchText.indexOf(q) === -1) return "";
+            var comparison = t.comparison;
+            var tag = comparison ? "button" : "div";
+            var attrs = comparison ? ' type="button" class="tl-row tl-row--compare" data-timeline-compare="' + idx + '"' : ' class="tl-row"';
+            var label = comparison
+              ? '查看对比 · ' + (comparison.lang === "zh" ? "中文" : "英文") + ' · ' + comparison.pair_label + ' ›'
+              : (t.tag === "推测关联" && !LIVE ? "离线版未内置此对比，可在实时看板查看" : "非文稿产出（无正文对比）");
+            return '<' + tag + attrs + '>' +
+              '<span class="tl-ver">' + esc(t.version || "—") + '</span>' +
+              '<span class="tl-date">' + esc(t.date) + '</span>' +
+              '<span>' +
+                '<span class="tl-title"><span>' + esc(t.title) + '</span><span class="' + tagClass(t.tag) + '">' + esc(t.tag) + '</span></span>' +
+                '<span class="tl-summary">' + esc(t.summary) + '</span>' +
+                '<span class="tl-compare-label">' + esc(label) + '</span>' +
+              '</span></' + tag + '>';
+          }).join("");
+          listEl.innerHTML = rows || '<div class="empty-msg">无匹配记录（可取消勾选“仅看可对比文稿”查看全部杂项）</div>';
+        }
+
+        // Right rail: Selected Heatmap Cell Diff Detail first + collapsible project state below
         var rightParts = [];
+        if (activeMode === "heatmap" && hasHm) {
+          var selRow = hm.rows[state.hmSelRow] || hm.rows[0];
+          var selStage = hm.stages[state.hmSelCol] || hm.stages[0];
+          var selCell = selRow.cells[state.hmSelCol] || { lvl: 0, main: "未动", sub: "—", samples: [], figure_hits: [] };
+
+          rightParts.push('<div class="hm-detail-card">');
+          rightParts.push(
+            '<div class="hm-detail-head">' +
+              '<span class="hm-detail-title">' + esc(selRow.heading) + "</span>" +
+              '<span class="hm-stat-chip hm-stat-chip--blue">' + esc(selStage.pair_label) + "</span>" +
+            "</div>"
+          );
+
+          if (selRow.is_figure_row) {
+            var fHits = selCell.figure_hits || [];
+            if (fHits.length) {
+              rightParts.push('<div class="insp-sub">该阶段共有 ' + fHits.length + " 幅图件发生更新：</div>");
+              fHits.forEach(function (fh) {
+                rightParts.push(
+                  '<div class="hm-fig-hit-row">' +
+                    '<div style="min-width:0;flex:1"><strong>' + esc(fh.label) + '</strong><div style="color:var(--ink-2);font-size:11.5px;margin-top:2px">' + esc(fh.detail) + "</div></div>" +
+                    '<button type="button" class="btn-ghost btn-xs" data-goto-fig="' + esc(fh.label) + '">看图 ↗</button>' +
+                  "</div>"
+                );
+              });
+            } else {
+              rightParts.push('<div class="empty-msg">本阶段无图件更新记录</div>');
+            }
+          } else {
+            rightParts.push(
+              '<div class="hm-detail-stats">' +
+                '<span class="hm-stat-chip">' + esc(selCell.main + " · " + selCell.sub) + "</span>" +
+                (selCell.changed_paras ? '<span class="hm-stat-chip">改动 ' + selCell.changed_paras + " 段</span>" : "") +
+                (selCell.meas ? '<span class="hm-stat-chip hm-stat-chip--amber">' + selCell.meas + " 处数值变化</span>" : "") +
+              "</div>"
+            );
+            if (selStage.reason) {
+              rightParts.push('<div style="font-size:12px;color:var(--ink-2);line-height:1.5"><strong>阶段背景：</strong>' + esc(selStage.reason) + "</div>");
+            }
+            var samps = selCell.samples || [];
+            if (samps.length) {
+              samps.forEach(function (sp) {
+                rightParts.push(
+                  '<div class="hm-sample-box">' +
+                    (sp.heading && sp.heading !== selRow.heading ? '<div class="hm-sample-head">' + esc(sp.heading) + "</div>" : "") +
+                    "<div>" + sp.diff_html + "</div>" +
+                  "</div>"
+                );
+              });
+            } else if (selCell.lvl === 0) {
+              rightParts.push('<div class="empty-msg">本阶段该章节无实质变动。</div>');
+            } else {
+              rightParts.push('<div class="insp-sub">改动段落较长或为结构重排，可点击下方按钮在正文完整对照。</div>');
+            }
+            if (LIVE) {
+              rightParts.push(
+                '<button type="button" class="btn-primary" data-hm-open-diff="1" style="width:100%">在文稿审阅中对比 ' + esc(selStage.pair_label) + " ↗</button>"
+              );
+            }
+          }
+          rightParts.push("</div>");
+        }
+
+        // Collapsible project state (settled / decisions / guards / word discovery) so it never crowds the heatmap
+        var stateExtras = [];
         var index = DATA.word_index;
         var hasWordLangs = !!(index && index.languages && Object.keys(index.languages).length > 0);
         var hasActiveDocx = (DATA.active_files || []).some(function (f) { return /\.docx$/i.test(f.name || ""); });
         if (hasWordLangs || hasActiveDocx) {
           var groups = Object.values((index && index.languages) || {});
-          var note = '<div class="insp-block"><div class="insp-head"><h3 class="insp-title">Word 识别依据</h3></div><div class="word-note">';
+          var note = '<div class="word-note">';
           groups.forEach(function (g) {
             var copies = g.versions.flatMap(function (v, i) {
               return v.aliases.map(function (p) { return "#" + (g.versions.length - i) + " · " + p; });
@@ -6199,8 +6661,6 @@
                     "</div>";
             if (copies.length) note += "<details><summary>查看相同副本</summary>" + copies.map(esc).join("<br>") + "</details>";
           });
-          note += "<p>编号按本次扫描的时间顺序排列。相邻稿可能是平行方案。重合度按较少的一组正文指纹计算，即使达到 100% 也可能有改动。只有整个文件一致才合并。</p>" +
-                  "<p>以当前稿为目标可以批注。历史稿只读。排版、上下标和图片需回看 Word。若主稿或对照版本不符，可用 --manuscript 与 --baseline 显式指定。</p>";
           if (index && index.alternatives && index.alternatives.length) note += "<details><summary>未纳入的候选组 · " + index.alternatives.length +
             "</summary>" + index.alternatives.map(function (g) { return esc(g.rel) + "（" + g.count + " 份）"; }).join("<br>") + "</details>";
           if (index && index.unreadable && index.unreadable.length) {
@@ -6212,43 +6672,37 @@
             note += "<details><summary>未提取到正文 · " + index.unreadable.length +
               "</summary>" + uDetails.join("<br>") + "</details>";
           }
-          rightParts.push(note + "</div></div>");
+          stateExtras.push('<details class="noise-box" open><summary>Word 识别依据</summary>' + note + "</div></details>");
         } else {
-          rightParts.push(
-            '<div class="insp-block"><div class="insp-head"><h3 class="insp-title">版本与基线说明</h3></div>' +
-            '<div class="word-note"><p>当前项目以文本稿件（Markdown / LaTeX）为主。若目录含 Git 历史，默认与未提交改动或上一处实质提交对比；若存在多版稿件文件，可切换上方基线对照。需要显式指定时，可使用 --manuscript 与 --baseline。</p></div></div>'
+          stateExtras.push(
+            '<details class="noise-box"><summary>版本与基线说明</summary>' +
+            '<div class="word-note"><p>当前项目以文本稿件（Markdown / LaTeX）为主。若目录含 Git 历史，默认与未提交改动或上一处实质提交对比；若存在多版稿件文件，可切换上方基线对照。需要显式指定时，可使用 --manuscript 与 --baseline。</p></div></details>'
           );
         }
         if (DATA.decisions.length) {
-          rightParts.push('<div class="insp-block"><div class="insp-head"><h3 class="insp-title">待决事项</h3><span class="insp-sub">' + DATA.decisions.length + "</span></div>");
-          DATA.decisions.forEach(function (d, idx) {
+          var decHtml = DATA.decisions.map(function (d, idx) {
             var body = esc(d.body)
               .replace(/(--[A-Za-z0-9][A-Za-z0-9_-]*)/g, '<span class="nowrap-code">$1</span>')
               .replace(/\^\{([^}]{1,10})\}/g, "<sup>$1</sup>")
               .replace(/_\{([^}]{1,10})\}/g, "<sub>$1</sub>");
-            rightParts.push(
-              '<div id="dec-' + idx + '" class="state-row"><div class="state-title">0' + (idx + 1) + (d.title ? " · " + esc(d.title) : "") + "</div><div>" + body + "</div></div>"
-            );
-          });
-          rightParts.push("</div>");
+            return '<div id="dec-' + idx + '" class="state-row"><div class="state-title">0' + (idx + 1) + (d.title ? " · " + esc(d.title) : "") + "</div><div>" + body + "</div></div>";
+          }).join("");
+          stateExtras.push('<details class="noise-box"><summary>待决事项 (' + DATA.decisions.length + ")</summary>" + decHtml + "</details>");
         }
         if (DATA.settled.length) {
-          rightParts.push('<div class="insp-block"><div class="insp-head"><h3 class="insp-title">已定口径</h3><span class="insp-sub">' + DATA.settled.length + "</span></div>");
-          DATA.settled.forEach(function (s) {
-            rightParts.push(
-              '<div class="state-row">' + (s.title ? '<div class="state-title">' + esc(s.title) + "</div>" : "") + "<div>" + esc(s.body) + "</div></div>"
-            );
-          });
-          rightParts.push("</div>");
+          var setHtml = DATA.settled.map(function (s) {
+            return '<div class="state-row">' + (s.title ? '<div class="state-title">' + esc(s.title) + "</div>" : "") + "<div>" + esc(s.body) + "</div></div>";
+          }).join("");
+          stateExtras.push('<details class="noise-box"><summary>已定口径 (' + DATA.settled.length + ")</summary>" + setHtml + "</details>");
         }
         if (DATA.guards.length) {
-          rightParts.push('<div class="insp-block"><div class="insp-head"><h3 class="insp-title">已废表述</h3><span class="insp-sub">' + DATA.guards.length + "</span></div>");
-          DATA.guards.forEach(function (g) {
-            rightParts.push(
-              '<div class="state-row">' + (g.retired ? '<span class="guard-old">' + esc(g.retired) + "</span>" : "") + esc(g.rule) + "</div>"
-            );
-          });
-          rightParts.push("</div>");
+          var grdHtml = DATA.guards.map(function (g) {
+            return '<div class="state-row">' + (g.retired ? '<span class="guard-old">' + esc(g.retired) + "</span>" : "") + esc(g.rule) + "</div>";
+          }).join("");
+          stateExtras.push('<details class="noise-box"><summary>已废表述 (' + DATA.guards.length + ")</summary>" + grdHtml + "</details>");
+        }
+        if (stateExtras.length) {
+          rightParts.push('<div class="insp-block" style="display:flex;flex-direction:column;gap:8px">' + stateExtras.join("") + "</div>");
         }
         stateEl.innerHTML = rightParts.length ? rightParts.join("") : '<div class="empty-msg">暂无记录</div>';
       }
@@ -6268,6 +6722,7 @@
         var ms = DATA.manuscripts.find(function (m) { return m.lang === comp.lang; });
         var status = document.getElementById("tl-compare-status");
         var seq = ++state.customDiffSeq;
+        var targetSecKey = comp && comp.target_sec_key ? comp.target_sec_key : "";
         status.textContent = "";
 
         function show(diff) {
@@ -6282,12 +6737,17 @@
           state.selectedParaKey = "";
           state.readerQuery = "";
           state.readerHitIdx = -1;
-          state.activeSectionId = pickInitialSection();
+          var matchedSec = targetSecKey && (diff.sections || []).find(function (s) { return s.key === targetSecKey; });
+          state.activeSectionId = matchedSec ? matchedSec.id : pickInitialSection();
           switchView("review");
           renderReaderBar();
           renderOutline();
           renderPaperStream();
           renderInspector();
+          if (matchedSec) {
+            var targetEl = document.getElementById(matchedSec.id);
+            if (targetEl) { targetEl.scrollIntoView({ behavior: "smooth", block: "start" }); return; }
+          }
           document.getElementById("reader-scroll").scrollTop = 0;
           var focusTarget = document.querySelector(locked ? ".readonly-banner button" : "#sel-compare-base");
           if (focusTarget) focusTarget.focus({ preventScroll: true });
@@ -7397,6 +7857,37 @@
           return;
         }
 
+        var tlModeBtn = t.closest("[data-tl-mode]");
+        if (tlModeBtn) {
+          state.tlMode = tlModeBtn.getAttribute("data-tl-mode") || "heatmap";
+          renderTimelineView();
+          return;
+        }
+
+        var hmCellBtn = t.closest("[data-hm-r][data-hm-c]");
+        if (hmCellBtn && !hmCellBtn.disabled) {
+          state.hmSelRow = parseInt(hmCellBtn.getAttribute("data-hm-r"), 10);
+          state.hmSelCol = parseInt(hmCellBtn.getAttribute("data-hm-c"), 10);
+          renderTimelineView();
+          return;
+        }
+
+        if (t.closest("[data-hm-open-diff]")) {
+          var hmOpen = DATA.evolution_heatmap;
+          if (hmOpen && hmOpen.stages && hmOpen.stages[state.hmSelCol]) {
+            var stOpen = hmOpen.stages[state.hmSelCol];
+            var rOpen = hmOpen.rows[state.hmSelRow];
+            openTimelineComparison({
+              lang: hmOpen.lang,
+              from_rel: stOpen.from_rel,
+              to_rel: stOpen.to_rel,
+              pair_label: stOpen.pair_label,
+              target_sec_key: rOpen ? rOpen.sec_key : ""
+            });
+          }
+          return;
+        }
+
         if (t.id === "btn-toggle-rail") {
           state.railOpen = !state.railOpen;
           document.getElementById("inspector-rail").classList.toggle("is-collapsed", !state.railOpen);
@@ -8144,6 +8635,14 @@
         state.tlQuery = e.target.value;
         renderTimelineView();
       });
+
+      var tlCmpOnlyEl = document.getElementById("tl-cmp-only");
+      if (tlCmpOnlyEl) {
+        tlCmpOnlyEl.addEventListener("change", function (e) {
+          state.tlOnlyComparable = !!e.target.checked;
+          renderTimelineView();
+        });
+      }
 
       // Sync active section & micro-compare gently while clicking inside reader
       document.getElementById("reader-scroll").addEventListener("click", function (e) {
