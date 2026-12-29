@@ -278,7 +278,7 @@ class DiffParagraph:
     plain_text: str = ""
     para_index: int = 0
     target_para_index: int | None = None
-    block_kind: str = "text"  # "text" | "math" | "table"
+    block_kind: str = "text"  # "text" | "math" | "table" | "image"
     measurement_changes: list[dict[str, str | int]] = dataclasses.field(default_factory=list)
 
 
@@ -3421,8 +3421,8 @@ def diff_paragraph_pair(old_para: str, new_para: str) -> list[DiffParagraph]:
         if granular:
             return [granular]
 
-    # For display equations or tables, render publication HTML cleanly instead of raw LaTeX/pipe char-diff
-    if old_bkind in ("math", "table") or new_bkind in ("math", "table"):
+    # For display equations, tables, or standalone image links, render cleanly instead of raw char-diff
+    if old_bkind in ("math", "table", "image") or new_bkind in ("math", "table", "image"):
         return [
             DiffParagraph(
                 kind="replace",
@@ -4325,6 +4325,45 @@ def _build_version_title_map(history: dict[str, Any]) -> dict[str, str]:
     return out
 
 
+_MD_IMG_ATTR_RE = re.compile(r'data-md-(alt|src)="([^"]*)"')
+_SUBFIG_PREFIX_RE = re.compile(r"^(?:[A-Za-z]\s*[—–\-:：.]|[（(][A-Za-z0-9][)）])")
+_EMBEDDED_CAPTION_START_RE = re.compile(
+    rf"(?:\s+)(?=(?:附?图\s*{FIGURE_NUMBER_ZH}|fig(?:ure)?\.?\s*{FIGURE_NUMBER})(?=[a-z]?(?:\s+\S|[:：.。|—–-])))",
+    re.IGNORECASE,
+)
+
+
+def _extract_md_image_label(clean_html: str) -> str:
+    attrs = {k: html.unescape(v) for k, v in _MD_IMG_ATTR_RE.findall(clean_html or "")}
+    src = attrs.get("src", "").strip()
+    alt = attrs.get("alt", "").strip()
+    if src:
+        fname = src.rsplit("/", 1)[-1].rsplit("\\", 1)[-1]
+        parsed = parse_figure_label(fname)
+        if parsed:
+            return parsed[0]
+    if alt:
+        parsed = parse_figure_label(alt)
+        if parsed:
+            return parsed[0]
+    return ""
+
+
+def _match_caption_candidate(txt: str) -> tuple[str, re.Match[str]] | None:
+    stripped = txt.strip()
+    m = FIGURE_CAPTION_RE.match(stripped)
+    if m:
+        return stripped, m
+    # Support Chinese/bilingual captions where subfigure legend ("A—...; B—...") precedes "图1 ..." in the same paragraph.
+    if _SUBFIG_PREFIX_RE.match(stripped):
+        for split_m in _EMBEDDED_CAPTION_START_RE.finditer(stripped):
+            tail = stripped[split_m.end():].strip()
+            cap_m = FIGURE_CAPTION_RE.match(tail)
+            if cap_m:
+                return tail, cap_m
+    return None
+
+
 def _serialize_diff_sections(
     sections: list[DiffSection],
     sec_reasons: dict[str, list[dict[str, Any]]],
@@ -4333,23 +4372,33 @@ def _serialize_diff_sections(
     compact: bool = False,
     fig_captions: dict[str, str] | None = None,
 ) -> list[dict[str, Any]]:
-    # Pre-select best formal caption paragraph per figure label, rejecting TOC/List-of-Figures and prose citations.
+    # Pre-select best anchor per figure label:
+    # 1) Explicit standalone Markdown image blocks (![...](...)) take top priority (score 10),
+    # 2) Otherwise best formal caption paragraph (supporting leading subfigure legend lines).
     chosen_fig_anchor: dict[str, tuple[str, int]] = {}
     chosen_fig_score: dict[str, int] = {}
     expected_map = fig_captions or {}
     for s in sections:
         sec_is_toc = bool(_TOC_SEC_RE.search(s.heading or ""))
         for p in s.paragraphs:
-            if p.kind == "delete" or p.block_kind != "text":
+            if p.kind == "delete":
                 continue
-            txt = p.plain_text.strip()
-            caption = FIGURE_CAPTION_RE.match(txt)
-            if not caption:
+            if p.block_kind == "image":
+                flbl = _extract_md_image_label(p.clean_html)
+                if flbl and flbl in available_figs and chosen_fig_score.get(flbl, 0) < 10:
+                    chosen_fig_anchor[flbl] = (s.section_id, p.para_index)
+                    chosen_fig_score[flbl] = 10
                 continue
+            if p.block_kind != "text":
+                continue
+            found = _match_caption_candidate(p.plain_text)
+            if not found:
+                continue
+            cap_txt, caption = found
             flbl, _ = _figure_label_from_match(caption)
             if flbl not in available_figs:
                 continue
-            score = _score_figure_caption(txt, caption, sec_is_toc=sec_is_toc, expected_caption=expected_map.get(flbl, ""))
+            score = _score_figure_caption(cap_txt, caption, sec_is_toc=sec_is_toc, expected_caption=expected_map.get(flbl, ""))
             if score <= 0:
                 continue
             if flbl not in chosen_fig_anchor or score > chosen_fig_score[flbl]:
